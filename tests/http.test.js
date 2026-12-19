@@ -109,6 +109,20 @@ test('analysis routes share a per-address window and emit Retry-After', async co
   assert.equal(throttled.headers.get('retry-after'), '60');
   time = 60000;
   assert.equal((await run('story')).status, 200);
+  const vercelBase = await listen(makeServer(workflow, { vercel: true, rateLimit: new PostLimit(1, 60000, () => time) }), context);
+  const callVercel = forwarded => fetch(vercelBase + '/api/handler?endpoint=review', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-vercel-forwarded-for': forwarded },
+    body: JSON.stringify({ records: [] }),
+  });
+  const firstClient = await callVercel('203.0.113.4, 10.0.0.1');
+  assert.equal(firstClient.status, 200);
+  await firstClient.text();
+  const secondClient = await callVercel('203.0.113.5, 10.0.0.1');
+  assert.equal(secondClient.status, 200);
+  await secondClient.text();
+  const repeatFirst = await callVercel('203.0.113.4, 10.0.0.2');
+  assert.equal(repeatFirst.status, 429);
+  await repeatFirst.text();
 });
 
 test('HTTP review reuses Gemini output only for identical, consented requests from the same workspace', async context => {

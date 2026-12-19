@@ -114,7 +114,8 @@ export function makeHandler(workflow = new Workflow(), options: HandlerOptions =
         checkPost(request);
         if (analysisPaths.has(path)) {
           const forwarded = options.vercel ? request.headers['x-vercel-forwarded-for'] : undefined;
-          const ip = typeof forwarded === 'string' && isIP(forwarded) ? forwarded : request.socket.remoteAddress || 'unknown';
+          const client = typeof forwarded === 'string' ? forwarded.split(',', 1)[0].trim() : '';
+          const ip = isIP(client) ? client : request.socket.remoteAddress || 'unknown';
           const retryIn = limiter.retryIn(ip.replace(/^::ffff:/i, ''));
           if (retryIn) {
             response.setHeader('Retry-After', retryIn);

@@ -141,7 +141,7 @@ function resetReview(model) {
 const actions = {
   add() {
     byId('add-error').hidden = true;
-    byId('import-gemini').checked = false;
+    byId('import-gemini').checked = workspace('custom').ai && state.configured;
     byId('import-gemini').disabled = !state.configured;
     byId('import-gemini-hint').textContent = state.configured
       ? 'This enables Gemini review and Q&A for My data. Selected records, including records marked private for sharing, may be sent to Google.'
