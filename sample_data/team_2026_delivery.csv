@@ -1,0 +1,11 @@
+date,project,status,description,cycle_time_days,tickets_completed,energy,private
+2026-01-30,API reliability,active,Established a baseline for delivery and after-hours pages,8,17,4,false
+2026-02-21,API caching,shipped,Latency target met during rollout,7,21,5,false
+2026-03-27,Billing reliability,blocked,Escalations displaced planned work and added on-call load,13,12,2,false
+2026-04-30,Interrupt shield,trial,Two rotations completed with fewer mid-sprint handoffs,6,23,4,false
+2026-05-27,API reliability,shipped,Added well-defined escalation owners to service runbooks,7,18,4,false
+2026-07-28,Onboarding,shipped,New engineers followed an updated sandbox checklist,7,19,4,false
+2026-09-24,Multi-region failover,blocked,Rehearsal waited on vendor credentials and two rollback cases,14,11,2,false
+2026-10-19,Multi-region failover,shipped,Completed staged release and timed a rollback drill,8,22,5,false
+2026-11-28,Release planning,trial,RFC review and scope freeze piloted on two features,7,20,4,false
+2026-12-15,Documentation,planned,Next quarter needs owners for aging runbooks,8,16,4,false

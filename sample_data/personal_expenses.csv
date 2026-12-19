@@ -1,0 +1,16 @@
+date,category,description,amount,currency,energy,private
+2026-01-12,learning,Portfolio domain renewal,19,USD,4,false
+2026-01-24,wellbeing,Replacement walking shoes,89,USD,4,false
+2026-02-12,personal,Coffee after peer review,8,USD,5,false
+2026-03-06,work,Late dinner after design reviews,24,USD,2,false
+2026-03-17,work,Ride home after evening handoff,31,USD,2,false
+2026-03-26,personal,Extra meal delivery during busy week,26,USD,2,false
+2026-04-15,learning,Book on async collaboration,29,USD,4,false
+2026-05-12,wellbeing,Train for long weekend,74,USD,5,false
+2026-07-14,learning,Community workshop pass,52,USD,4,false
+2026-09-12,work,Lunch during weekend migration check,19,USD,1,false
+2026-09-19,work,Meal after second migration validation,22,USD,1,false
+2026-09-22,personal,Paper Comet surprise invitation materials,28,USD,3,true
+2026-10-13,personal,Dinner after migration release,39,USD,5,false
+2026-11-21,personal,Snacks for game night,33,USD,5,false
+2026-12-08,learning,Notebook for weekly time tracking,12,USD,4,false

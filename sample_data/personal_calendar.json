@@ -1,0 +1,18 @@
+{
+  "events": [
+    {"start": "2026-01-22T09:00:00Z", "title": "Portfolio writing block", "description": "Ninety minutes with chat muted", "duration_hours": 1.5},
+    {"start": "2026-02-11T17:00:00Z", "title": "Peer portfolio review", "duration_hours": 1},
+    {"start": "2026-03-04T08:30:00Z", "title": "Design review cluster", "description": "Three design reviews followed by a stakeholder handoff", "duration_hours": 4},
+    {"start": "2026-03-17T19:00:00Z", "title": "Evening deployment handoff", "duration_hours": 2},
+    {"start": {"dateTime": "2026-04-07T09:00:00+01:00"}, "title": "Protected focus morning", "description": "Recurring on Tuesdays and Thursdays", "duration_hours": 3},
+    {"start": "2026-04-23T14:00:00Z", "title": "Batch design feedback", "duration_hours": 1},
+    {"start": {"date": "2026-05-12"}, "title": "Take a long weekend", "description": "Notifications paused"},
+    {"start": "2026-07-15T10:00:00Z", "title": "Community workshop", "duration_hours": 5},
+    {"start": "2026-09-12T09:00:00Z", "title": "Weekend migration validation", "description": "First Saturday validation window", "duration_hours": 4},
+    {"start": "2026-09-19T09:00:00Z", "title": "Weekend migration validation", "description": "Second Saturday validation window", "duration_hours": 3},
+    {"start": "2026-09-22T18:00:00Z", "title": "Surprise invitation planning", "description": "Paper Comet", "visibility": "private"},
+    {"start": "2026-10-12T10:00:00Z", "title": "Migration release checklist", "description": "Assigned owners for validation and rollback"},
+    {"start": "2026-11-10T11:00:00Z", "title": "Smaller launch owner review", "duration_hours": 0.5},
+    {"start": "2026-12-17T16:00:00Z", "title": "Quarterly review and next-year planning", "duration_hours": 1}
+  ]
+}

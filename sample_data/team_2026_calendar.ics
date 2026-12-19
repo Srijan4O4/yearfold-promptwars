@@ -1,0 +1,41 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Yearfold//Platform Team sample//EN
+BEGIN:VEVENT
+UID:planning-2026@yearfold.example
+DTSTART;VALUE=DATE:20260114
+SUMMARY:API reliability kickoff
+DESCRIPTION:Agree SLO baseline and assign one owner per dependency.
+END:VEVENT
+BEGIN:VEVENT
+UID:escalations-2026@yearfold.example
+DTSTART:20260311T153000Z
+SUMMARY:Stakeholder escalation triage
+DESCRIPTION:Three unplanned escalations reviewed alongside blocked sprint work.
+END:VEVENT
+BEGIN:VEVENT
+UID:shield-2026@yearfold.example
+DTSTART;VALUE=DATE:20260415
+SUMMARY:First interrupt-shield rotation
+DESCRIPTION:One engineer takes stakeholder pings and incident intake for the week.
+END:VEVENT
+BEGIN:VEVENT
+UID:staffing-2026@yearfold.example
+DTSTART;VALUE=DATE:20260519
+SUMMARY:Project Juniper succession discussion
+CLASS:CONFIDENTIAL
+DESCRIPTION:Restricted staffing discussion.
+END:VEVENT
+BEGIN:VEVENT
+UID:vendor-2026@yearfold.example
+DTSTART;VALUE=DATE:20260912
+SUMMARY:Failover rehearsal postponed
+DESCRIPTION:Vendor sandbox access still pending\; reset launch criteria next week.
+END:VEVENT
+BEGIN:VEVENT
+UID:retro-2026@yearfold.example
+DTSTART;VALUE=DATE:20261020
+SUMMARY:Failover launch retrospective
+DESCRIPTION:Added an automated rollback check to the next release checklist.
+END:VEVENT
+END:VCALENDAR

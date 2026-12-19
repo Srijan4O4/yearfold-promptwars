@@ -1,0 +1,81 @@
+import { privateMarker } from './parse.ts';
+import type { RecordItem, Revision, Story } from './types.ts';
+
+const identifiers = [
+  /\b[\w.!#$%&'*+/=?^_{}|~-]+@[\p{L}\d.-]+\.[\p{L}]{2,}\b/giu,
+  /(?<![\d-])(?:\+\d{1,3}[.\s-]?)?(?:\(\d{2,4}\)|\d{2,4})[.\s-]\d{3,4}[.\s-]\d{3,4}\b/g,
+  /(?<![\d-])\+?\d{10,15}\b/g,
+  /\b(?:USD|INR|EUR|GBP|CAD|AUD)\s*[\d,]+(?:\.\d+)?\b|[$₹€£]\s*[\d,]+(?:\.\d+)?/gi,
+  /\bAmount:\s*[\d,.+-]+/gi,
+];
+
+function normalized(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+export function privacyTerms(value: unknown): string[] {
+  return typeof value === 'string' ? [...new Set(value.slice(0, 1600).split(/[,;\n]/).map(term => term.trim()).filter(term => normalized(term)))].slice(0, 40) : [];
+}
+
+function contains(haystacks: string[], needle: string): boolean {
+  const words = normalized(needle);
+  if (!words) return false;
+  // Punctuation variants are normalized and alphanumeric identifiers can be split by whitespace.
+  const folded = words.replaceAll(' ', '');
+  return haystacks.some(value => value.includes(words) || (folded.length >= 5 && value.replaceAll(' ', '').includes(folded)));
+}
+
+function mask(value: string): string {
+  return identifiers.reduce((out, pattern) => out.replace(pattern, '⟦redacted⟧'), value);
+}
+
+function privatePassages(records: RecordItem[]): Set<string> {
+  // Compare overlapping phrases so a copy of a private passage in another source
+  // cannot re-enter the public corpus just because that copy lacked a privacy flag.
+  return new Set(records.flatMap(record => {
+    const visibleText = record.text.replace(/^\d{4}-\d{2}-\d{2}\s*:\s*/, '')
+      .replace(/\s+#[\p{L}\d_-]+/gu, '').replace(/\[private\]/gi, '').replace(/^\s*private\s*:/i, '');
+    const words = normalized(visibleText).split(' ').filter(Boolean);
+    if (words.length <= 5) return words.length ? [words.join(' ')] : [];
+    return words.slice(0, -4).map((_, index) => words.slice(index, index + 5).join(' '));
+  }));
+}
+
+export function publicEvidence(records: RecordItem[], terms: string[], revisions: Revision[]) {
+  const flagged = records.filter(record => record.private || privateMarker.test(record.text));
+  const passages = privatePassages(flagged);
+  const forbidden = (value: string) => {
+    const haystack = normalized(value);
+    if (terms.some(term => contains([haystack], term))) return true;
+    if (!passages.size) return false;
+    const words = haystack.split(' ');
+    return words.some((_, index) => {
+      for (let length = 1; length <= 5 && index + length <= words.length; length++) {
+        if (passages.has(words.slice(index, index + length).join(' '))) return true;
+      }
+      return false;
+    });
+  };
+  const allowed = records.filter(record => !record.private && !privateMarker.test(record.text)
+    && !forbidden([record.id, record.source, record.location, record.date, record.text, ...record.tags].join('\n')));
+  const published = allowed.map(record => ({
+    ...record, source: '', location: '', text: mask(record.text), energy: null, amount: null, currency: '', tags: record.tags.map(mask),
+  })).filter(record => record.text.replaceAll('⟦redacted⟧', '').trim());
+  const publicIds = new Set(published.map(record => record.id));
+  const hints = revisions.flatMap(revision => {
+    const focus = revision.ids.filter(id => publicIds.has(id));
+    if (!focus.length) return [];
+    const note = revision.share && !forbidden(revision.note) && !privateMarker.test(revision.note) ? mask(revision.note) : '';
+    return [{ ids: focus, note }];
+  });
+  return {
+    records: published, hints, publicIds,
+    excluded: records.length - published.length,
+    verify(story: Story) {
+      const text = [story.title, ...story.sections.map(section => section.text)].join('\n');
+      return Boolean(story.title && story.sections.length)
+        && story.sections.every(section => section.ids.length && section.ids.every(id => publicIds.has(id)))
+        && !forbidden(text) && !privateMarker.test(text) && mask(text) === text;
+    },
+  };
+}

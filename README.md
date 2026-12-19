@@ -1,0 +1,66 @@
+# Yearfold
+
+Yearfold turns journals, calendars, expenses, project logs, and retrospectives into an evidence-grounded year in review. It is the final PromptWars submission for the Year-in-Review Analyst challenge.
+
+## Who it’s for
+
+- **Individuals** reflecting on energy, work habits, recovery, and important changes across the year.
+- **Teams** reviewing delivery, interruptions, handoffs, and process changes.
+
+The app opens with a fictional personal sample. The workspace selector also has a fictional platform-team sample and a separate **My data** workspace. Both samples combine three source types, include sparse months, and demonstrate private records.
+
+## Run it
+
+Use Node.js 22.20 or later. The app has zero runtime package dependencies.
+
+~~~sh
+npm start
+~~~
+
+Open [Yearfold on localhost](http://127.0.0.1:3000). In a restricted shell, use npm.cmd on Windows.
+
+### Enable Gemini
+
+Copy .env.example to .env and set GEMINI_API_KEY, then restart the server. GEMINI_MODEL defaults to gemini-3.5-flash-lite and can be set to another model available to your project. HOST and PORT default to 127.0.0.1 and 3000. The browser never receives the key.
+
+Gemini is enabled for the fictional samples when configured. For your own data, use the **Y** settings button to enable it. When enabled, selected evidence, including records marked private for sharing, can be sent to Gemini during review and Q&A. The story request uses only its privacy-filtered input. Local mode remains available with no key, on timeout, or when validated model output is unavailable. The interface displays the review’s engine.
+
+## Walk through the challenge
+
+1. Open **Personal sample** or **Team sample**, or use **Add sources** to upload or paste your own records. The overview shows the coverage for your selected year.
+2. Open **Insights** and select a citation. The evidence dialog shows the actual record with its source, date, and original line, row, item, or calendar event.
+3. Use **Ask Yearfold** to ask “Which months drained me most, and why?” Try a follow-up or start from **Ask about this** on an insight.
+4. Choose **Challenge finding**. For example, suggest that ownership uncertainty mattered more than the number of alerts. Saving revises the findings and the **Year-ahead plan**, with concrete steps and checks. A refinement can influence the story through its shareable evidence. Opt in on the refinement to make its wording eligible for inclusion.
+5. Mark a record private in **Sources**, then enter any private names or phrases in **Shareable story**. Build a preview, inspect it, and copy or download the checked text. Privacy edits and refinements invalidate the previous preview.
+
+## Architecture
+
+| Area | Implementation |
+| --- | --- |
+| Ingestion | server/parse.ts normalizes CSV, JSON, iCalendar, Markdown, and text. It preserves provenance, tags, optional energy ratings and amounts, and imported privacy marks. Batch import reports per-file failures without losing other valid sources. |
+| Evidence | server/evidence.ts calculates monthly coverage and energy from the records. It ranks question and refinement matches, then selects a bounded context across sources and months. |
+| Synthesis | server/gemini.ts calls Gemini’s structured-output API with a server-side credential and a timeout. server/workflow.ts validates citations against the exact context before accepting findings, plan items, or answers. server/local.ts computes a traceable fallback from the input data. |
+| Story | server/privacy.ts excludes marked records, terms matching record metadata or text, and repeated passages from flagged records. It masks common email, phone, and currency formats, and withholds a story if the final text or references fail its checks. Private Q&A and analysis prose are not reused for share requests. |
+| Interface | public/ is a responsive, keyboard-accessible browser workspace with isolated tabs for each dataset. Records and results live in browser memory. Switching workspace preserves a loaded review in that tab without additional model calls. |
+
+The server has no database or upload directory. It bounds request size, validates inbound records, serves the browser app with a Content Security Policy, and renders imported and generated text as text. It binds to loopback by default. A hosted instance with an API key should run behind access and quota controls appropriate for its audience.
+
+Gemini integration uses the documented JSON response schema with the Generate Content API. [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output)
+
+## Assumptions
+
+- A review defaults to the newest detected year. Undated records can inform qualitative analysis but are excluded from monthly counts. CSV/text dates support ISO, full English month names with a year, and month/day/year. Calendar timestamps use the date shown in the export.
+- The workspace accepts up to 1,200 records, with at most eight sources per import and 750 KiB per file. Imports are UTF-8. Recurring ICS rules are not expanded; present VEVENT entries are used.
+- Energy ratings are optional on a 1–5 scale. Local rankings need at least two ratings for a month comparison. They describe the available ratings and do not establish causation. Spending totals keep currencies separate.
+- Privacy terms are explicit words or phrases. Related ideas can be phrased differently, so mark the relevant records or add known aliases and inspect the preview before sharing. Imported privacy flags are locked in the workspace. Export is plain text and omits citations, filenames, and record IDs unless they already occur in eligible source text.
+- Browser state lasts until the tab is reloaded or closed. Only the generated story is downloadable.
+
+## Run the checks
+
+~~~sh
+npm ci
+npm test
+npm run typecheck
+~~~
+
+The automated suite runs without a Gemini key. It covers parsing and malformed inputs, gaps, currency handling, invalid model citations, privacy filtering and output rejection, refinement propagation, and the connected HTTP workflow. To verify with Gemini, configure a key, open a fictional sample, and run a review, question, and story preview.
