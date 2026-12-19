@@ -7,6 +7,49 @@ import { makeServer, MAX_REQUEST } from '../server/index.ts';
 import { PostLimit } from '../server/request-limits.ts';
 import { Workflow } from '../server/workflow.ts';
 import vercelHandler from '../api/handler.ts';
+import { appendRecords, createWorkspace, payload } from '../public/workspace.js';
+
+test('compact sample requests respect privacy overrides without mutating other workspaces', async context => {
+  const base = await listen(makeServer(new Workflow(new Gemini(''))), context);
+  const demo = await (await fetch(base + '/api/sample')).json();
+  const model = createWorkspace('personal');
+  appendRecords(model, demo.records);
+  const story = body => fetch(base + '/api/story', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const original = payload(model, false);
+  assert.ok(JSON.stringify(original).length < 256);
+  const before = await (await story(original)).json();
+  assert.ok(before.verified);
+  const id = before.story.sections[0].ids[0];
+  model.byId.get(id).private = true;
+  const changed = payload(model, false);
+  assert.deepEqual(changed.privateIds, [id]);
+  const after = await (await story(changed)).json();
+  assert.ok(after.verified && after.publicCount < before.publicCount);
+  assert.ok(after.story.sections.every(section => !section.ids.includes(id)));
+  assert.deepEqual(await (await story(original)).json(), before);
+  for (const patch of [{ privateIds: ['missing'] }, { records: [] }, { sample: 'other' }]) {
+    const invalid = await story({ ...original, ...patch });
+    assert.equal(invalid.status, 400);
+    await invalid.text();
+  }
+});
+
+test('repeated imports are throttled independently of analysis', async context => {
+  const base = await listen(makeServer(new Workflow(new Gemini(''))), context);
+  async function post(route, body) {
+    const response = await fetch(base + '/api/' + route, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    await response.text();
+    return response.status;
+  }
+  const upload = { files: [{ name: 'entry.txt', content: 'The seedlings sprouted.' }] };
+  for (let i = 0; i < 15; i++) assert.equal(await post('ingest', upload), 200);
+  assert.equal(await post('ingest', upload), 429);
+  assert.equal(await post('review', { records: [] }), 200);
+});
 
 test('unexpected server errors stay out of API responses', async context => {
   const workflow = new Workflow(new Gemini(''));

@@ -3,6 +3,19 @@ import test from 'node:test';
 import { parseDate, parseSource } from '../server/parse.ts';
 import { summarize } from '../server/evidence.ts';
 
+test('structured privacy indicators survive text truncation and alternate fields', () => {
+  const rows = [{ title: 'One', tags: ['#private'] }, { title: 'Two', note: 'x'.repeat(2000) + ' [private]' },
+    { title: 'Three', description: 'Shown', notes: '#private' }];
+  assert.deepEqual(parseSource('data.json', JSON.stringify(rows)).map(row => row.private), [true, true, true]);
+  assert.equal(parseSource('data.csv', 'Title,Tags\nReport,private')[0].private, true);
+});
+
+test('oversized CSV headers and partial calendar exports fail explicitly', () => {
+  assert.throws(() => parseSource('wide.csv', 'a,'.repeat(256) + 'title\nentry'), /256-column/);
+  assert.throws(() => parseSource('wide.csv', 'a'.repeat(257) + '\nentry'), /256 characters/);
+  assert.throws(() => parseSource('bad.ics', 'BEGIN:VEVENT\nSUMMARY:Ok\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:Broken'), /incomplete/);
+});
+
 test('CSV preserves escaped quotes, multiline descriptions, type, and source position', () => {
   const csv = '\uFEFFdate,description,amount,currency,energy,private\r\n2026-04-06,"One, ""two""\r\nthree",0,USD,2.5,true';
   const [record] = parseSource('../example.csv', csv, 'csv');

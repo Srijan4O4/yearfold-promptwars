@@ -3,7 +3,15 @@ import { createHash } from 'node:crypto';
 type Entry = { value: unknown; until: number; expires: ReturnType<typeof setTimeout> };
 
 export function cacheKey(path: string, body: Record<string, unknown>): string | null {
-  if (body.ai !== true || typeof body.cacheScope !== 'string'
+  if (body.ai !== true) return null;
+  // Share only the initial public demo review across tabs. Any custom evidence,
+  // private selections, questions and refinements must stay workspace-specific.
+  if (path === '/api/review' && (body.sample === 'team' || body.sample === 'personal')
+    && body.records === undefined && Array.isArray(body.privateIds) && !body.privateIds.length
+    && Array.isArray(body.revisions) && !body.revisions.length && Number.isInteger(body.year)) {
+    return 'demo:' + body.sample + ':' + body.year;
+  }
+  if (typeof body.cacheScope !== 'string'
     || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(body.cacheScope)) return null;
   return createHash('sha256').update(JSON.stringify([path, body])).digest('hex');
 }

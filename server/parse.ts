@@ -6,6 +6,9 @@ import type { RecordItem, SourceType } from './types.ts';
 export const allowedExtensions = new Set(['.csv', '.json', '.ics', '.md', '.txt']);
 export const privateMarker = /\[private\]|(?:^|\s)#private\b|^\s*private\s*:/im;
 const datePattern = /\b(\d{4})-(\d{2})(?:-(\d{2}))?(?=\b|T\d)/;
+const reserved = new Set(['title', 'summary', 'event', 'activity', 'merchant', 'project', 'description', 'note', 'notes', 'text', 'details',
+  'date', 'start', 'start_date', 'timestamp', 'month', 'day', 'energy', 'mood', 'rating', 'score', 'amount', 'cost', 'spend',
+  'private', 'is_private', 'visibility', 'class', 'classification', 'category', 'type', 'tags', 'currency']);
 const namedDate = new RegExp(
   '\\b(' + MONTHS.join('|') + ')(?:\\s+(\\d{1,2}),?)?\\s+(\\d{4})\\b', 'i',
 );
@@ -65,11 +68,16 @@ function parsed(draft: RecordDraft): Parsed {
 type Cells = { line: number; values: string[] };
 
 function csvRows(text: string): Cells[] {
-  const delimiter = text.split(/\r?\n/, 1)[0].includes('\t') ? '\t'
-    : (!text.split(/\r?\n/, 1)[0].includes(',') && text.split(/\r?\n/, 1)[0].includes(';') ? ';' : ',');
+  const header = text.split(/\r?\n/, 1)[0];
+  const delimiter = header.includes('\t') ? '\t' : !header.includes(',') && header.includes(';') ? ';' : ',';
   const rows: Cells[] = [];
   let line = 1, start = 1, quoted = false, closed = false, cell = '', values: string[] = [];
-  const finish = () => { values.push(cell.trim()); cell = ''; closed = false; };
+  const finish = () => {
+    if (values.length >= 256) throw new Error('CSV exceeds the 256-column limit.');
+    values.push(cell.trim());
+    cell = '';
+    closed = false;
+  };
   for (let i = 0; i <= text.length; i++) {
     const char = text[i];
     if (quoted) {
@@ -98,7 +106,7 @@ function key(value: string): string {
 }
 
 function fromFields(fields: Record<string, unknown>, location: string, type?: SourceType): Parsed | null {
-  const data = Object.fromEntries(Object.entries(fields).map(([label, value]) => [key(label), value]));
+  const data = type === 'spreadsheet' ? fields : Object.fromEntries(Object.entries(fields).map(([label, value]) => [key(label), value]));
   const date = parseDate(data.date || data.start || data.start_date || data.timestamp || data.month || data.day);
   const title = clean(data.title || data.summary || data.event || data.activity || data.merchant || data.project);
   const description = clean(data.description || data.note || data.notes || data.text || data.details);
@@ -106,9 +114,6 @@ function fromFields(fields: Record<string, unknown>, location: string, type?: So
   const tags = Array.isArray(data.tags) ? data.tags.filter((tag): tag is string => typeof tag === 'string') : clean(data.tags).split(/[,;|#]+/);
   if (category) tags.push(category);
   const isCalendar = Boolean(data.start || data.start_date || data.attendees);
-  const reserved = new Set(['title', 'summary', 'event', 'activity', 'merchant', 'project', 'description', 'note', 'notes', 'text', 'details',
-    'date', 'start', 'start_date', 'timestamp', 'month', 'day', 'energy', 'mood', 'rating', 'score', 'amount', 'cost', 'spend',
-    'private', 'is_private', 'visibility', 'class', 'classification', 'category', 'type', 'tags', 'currency']);
   const extras = Object.entries(data).filter(([name]) => !reserved.has(name)).flatMap(([name, value]) => {
     const scalar = typeof value === 'number' && Number.isFinite(value) ? String(value) : clean(value, 260);
     return scalar ? [name.replaceAll('_', ' ') + ': ' + scalar] : [];
@@ -123,7 +128,9 @@ function fromFields(fields: Record<string, unknown>, location: string, type?: So
   return parsed({
     location, text, date, tags, amount, currency,
     energy: rating(data.energy ?? data.mood ?? data.rating ?? data.score),
-    private: [data.private, data.is_private, data.visibility, data.class, data.classification].some(isPrivate),
+    private: [data.private, data.is_private, data.visibility, data.class, data.classification].some(isPrivate)
+      || tags.some(tag => /^(private|confidential)$/i.test(tag.trim().replace(/^#/, '')))
+      || Object.values(data).some(value => typeof value === 'string' && privateMarker.test(value)),
     sourceType: isCalendar ? 'calendar' : type,
   });
 }
@@ -132,10 +139,13 @@ function parseCsv(text: string): Parsed[] {
   const [header, ...rows] = csvRows(text);
   if (!header || !rows.length) return [];
   const labels = header.values.map(key);
+  if (labels.some(label => label.length > 256)) throw new Error('CSV column names must fit in 256 characters.');
   if (labels.some(label => !label) || new Set(labels).size !== labels.length) throw new Error('CSV column names must be present and unique.');
   return rows.flatMap(row => {
     if (row.values.length > labels.length) throw new Error('CSV row ' + row.line + ' has more cells than the header.');
-    const value = fromFields(Object.fromEntries(labels.map((label, i) => [label, row.values[i]])), 'Row ' + row.line, 'spreadsheet');
+    const fields: Record<string, string> = Object.create(null);
+    for (let i = 0; i < row.values.length; i++) fields[labels[i]] = row.values[i];
+    const value = fromFields(fields, 'Row ' + row.line, 'spreadsheet');
     return value ? [value] : [];
   });
 }
@@ -157,11 +167,13 @@ function parseJson(text: string): Parsed[] {
 
 function parseCalendar(text: string): Parsed[] {
   const unwrapped = text.replace(/\r?\n[ \t]/g, '');
-  const events = [...unwrapped.matchAll(/^BEGIN:VEVENT\s*\r?\n([\s\S]*?)^END:VEVENT\b/gim)];
-  if (/^BEGIN:VEVENT\b/im.test(unwrapped) && !events.length) throw new Error('Calendar has an incomplete event.');
+  const events = unwrapped.split(/^BEGIN:VEVENT[ \t]*\r?$/im).slice(1);
+  if (events.length > MAX_RECORDS) throw new Error('Calendar exceeds the workspace record limit.');
   return events.flatMap((event, i) => {
+    const end = event.search(/^END:VEVENT\b/im);
+    if (end < 0) throw new Error('Calendar has an incomplete event.');
     const fields: Record<string, string> = {};
-    for (const line of event[1].split(/\r?\n/)) {
+    for (const line of event.slice(0, end).split(/\r?\n/)) {
       const match = line.match(/^([^:;]+)(?:;[^:]*)?:(.*)$/);
       if (match) fields[match[1].toUpperCase()] = match[2].replace(/\\([,;\\nN])/g, (_, char: string) => char.toLowerCase() === 'n' ? ' ' : char);
     }
@@ -178,6 +190,7 @@ function parseNotes(text: string): Parsed[] {
   let start = 0, lines: string[] = [];
   const flush = () => {
     const body = lines.join('\n').trim();
+    if (body && notes.length >= MAX_RECORDS) throw new Error('Source exceeds the workspace record limit.');
     const inherited = headings.findLast(heading => heading.date)?.date;
     if (body) notes.push(parsed({
       text: body, location: 'Line ' + start, date: parseDate(body) || inherited,

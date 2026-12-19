@@ -118,21 +118,24 @@ export function localReview(records: RecordItem[], metrics: Metrics, revisions: 
 
 export function localAnswer(records: RecordItem[], metrics: Metrics, question: string, preferred: string[]): Answer {
   const asked = question.toLowerCase();
-  const month = metrics.months.find(item => new RegExp('\\b' + item.label.toLowerCase() + '\\b').test(asked));
-  const scoped = month ? records.filter(record => Number(record.date.slice(5, 7)) === month.month) : records;
-  const matches = relevant(scoped, question, preferred);
+  const words = new Set(asked.match(/[a-z]+/g));
+  const named = metrics.months.filter(item => words.has(item.label.toLowerCase()));
+  const months = new Set(named.map(item => item.month));
+  const scoped = months.size ? records.filter(record => months.has(Number(record.date.slice(5, 7)))) : records;
   if (/\b(drain\w*|energ\w*|mood|rating\w*|tired|exhaust\w*)\b/.test(asked)) {
     const highest = /\b(peak|high(?:est)?|best|energi[sz]ed|recharg\w*)\b/.test(asked) && !/\b(drain\w*|tired|low(?:est)?)\b/.test(asked);
-    const rated = month ? [month].filter(item => item.ratings) : ratedMonths(metrics);
+    const rated = named.length === 1 ? named.filter(item => item.ratings)
+      : ratedMonths(metrics).filter(item => !months.size || months.has(item.month));
     if (highest) rated.reverse();
     const focused = rated.slice(0, 2);
     if (!focused.length) return { text: 'I cannot determine which period was most draining from the available ratings.', limitation: coverageText(metrics) + ' Comparing months requires at least two ratings per month.', ids: [] };
     const selected = monthRecords(records, focused.map(item => item.month), true);
     return {
-      text: focused.map(item => item.label + ' averaged ' + item.energy + '/5 (' + item.ratings + ' ratings).').join(' ')
+      text: focused.map(item => item.label + ' averaged ' + item.energy + '/5 (' + item.ratings + (item.ratings === 1 ? ' rating).' : ' ratings).')).join(' ')
         + ' The entries describe what was happening around those ratings:\n\n'
         + selected.slice(0, 4).map(record => '“' + quote(record, 145) + '”').join('\n\n'),
-      limitation: 'Energy ratings describe the records you have. They do not establish what caused the difference.',
+      limitation: (focused.length < 2 ? 'There is too little evidence here to compare months. ' : '')
+        + 'Energy ratings describe the records you have. They do not establish a cause.',
       ids: ids(selected),
     };
   }
@@ -152,7 +155,8 @@ export function localAnswer(records: RecordItem[], metrics: Metrics, question: s
       ids: ids(rows, 12),
     };
   }
-  const evidence = matches.length ? matches : month ? scoped : [];
+  const matches = relevant(scoped, question, preferred);
+  const evidence = matches.length ? matches : months.size ? scoped : [];
   if (!evidence.length) return { text: 'I found too little evidence to answer that question.', limitation: 'Try a date, a phrase from a record, or add the source that would answer it. Gemini can interpret broader phrasing when configured.', ids: [] };
   return {
     text: evidence.slice(0, 3).map(record => '“' + quote(record) + '”').join('\n\n'),

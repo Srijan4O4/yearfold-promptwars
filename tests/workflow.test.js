@@ -3,11 +3,43 @@ import test from 'node:test';
 import { Gemini } from '../server/gemini.ts';
 import { parseSource } from '../server/parse.ts';
 import { sample } from '../server/samples.ts';
+import { publicEvidence } from '../server/privacy.ts';
 import { readInput, Workflow } from '../server/workflow.ts';
 
 const response = value => new Response(JSON.stringify({
   candidates: [{ content: { parts: [{ text: JSON.stringify(value) }] } }],
 }));
+
+test('duplicate sentences stay private while independent public evidence survives', () => {
+  const shared = 'The same five words recur here.';
+  const records = parseSource('notes.md', '- [private] ' + shared + ' Blue Lake.\n- ' + shared + ' Published the guide.\n- Blue Lake.');
+  const policy = publicEvidence(records, [], [{ ids: [records[0].id, records[1].id], share: true, note: 'Do not pass along' }]);
+  assert.deepEqual(policy.records.map(record => record.text), ['Published the guide.']);
+  assert.deepEqual(policy.hints, [{ ids: [records[1].id], note: '' }]);
+  assert.equal(policy.verify({ title: 'Blue Lake', sections: [{ ids: [records[1].id], text: 'The guide' }] }), false);
+});
+
+test('busy Gemini client falls back immediately and releases capacity after errors', async () => {
+  const gate = Promise.withResolvers();
+  let calls = 0;
+  const client = new Gemini('test-key', 'gemini-test', async () => {
+    calls++;
+    await gate.promise;
+    throw new Error('Mock network interruption');
+  });
+  const workflow = new Workflow(client);
+  const input = readInput({ ai: true, records: parseSource('entry.txt', 'A garden journal') });
+  const pending = Array.from({ length: 8 }, () => workflow.review(input));
+  assert.equal(client.available, false);
+  try {
+    assert.equal((await workflow.review(input)).engine, 'local');
+    assert.equal(calls, 8);
+  } finally {
+    gate.resolve();
+    await Promise.all(pending);
+  }
+  assert.equal(client.available, true);
+});
 
 test('both fictional profiles provide multiple formats, evidence gaps, and grounded actions', async () => {
   const workflow = new Workflow(new Gemini(''));
@@ -27,6 +59,17 @@ test('both fictional profiles provide multiple formats, evidence gaps, and groun
       assert.ok(claim.ids.every(id => evidence.has(id)));
     }
   }
+});
+
+test('local comparisons use both requested months and acknowledge missing comparisons', async () => {
+  const workflow = new Workflow(new Gemini(''));
+  const records = parseSource('energy.csv', 'date,text,energy\n2026-01,A,1\n2026-01,B,1\n2026-02,C,2\n2026-02,D,3\n2026-03,E,4\n2026-03,F,5');
+  const input = readInput({ records });
+  const comparison = await workflow.ask(input, { question: 'Compare energy in March and February' });
+  assert.match(comparison.text, /February averaged 2.5.+March averaged 4.5/);
+  assert.deepEqual(comparison.ids, records.slice(2).map(record => record.id));
+  const thin = await workflow.ask(input, { question: 'Compare energy in February and April' });
+  assert.match(thin.limitation, /too little evidence/);
 });
 
 test('thin evidence is explicit and spend never mixes named currencies', async () => {

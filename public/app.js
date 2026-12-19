@@ -1,3 +1,4 @@
+import { appendRecords, createWorkspace, invalidateStory, payload, selectYear } from './workspace.js';
 import { setupImport } from './import.js';
 import { button, chip, dateLabel, icon, node, sourceStyle } from './ui.js';
 import { askView, insightsView, overview, planView, sourcesView, storyView } from './views.js';
@@ -11,13 +12,7 @@ let revisionTarget = null, noticeTimer;
 for (const element of document.querySelectorAll('[data-icon]')) element.append(icon(element.dataset.icon));
 
 function workspace(id = state.active) {
-  if (!state.spaces.has(id)) state.spaces.set(id, {
-    id, persona: id === 'team' ? 'team' : 'personal', records: [], year: null, ai: id !== 'custom',
-    cacheScope: globalThis.crypto?.randomUUID?.(),
-    loading: false, reviewing: false, storing: false, asking: false, loaded: id === 'custom',
-    revisions: [], review: null, chats: [], story: null, askDraft: '', askFocus: [], terms: '',
-    monthFilter: '', sourceFilter: '', search: '', reviewToken: 0, storyToken: 0, chatToken: 0, revisionsByYear: new Map(),
-  });
+  if (!state.spaces.has(id)) state.spaces.set(id, createWorkspace(id));
   return state.spaces.get(id);
 }
 
@@ -41,10 +36,6 @@ function notify(message, kind = 'success') {
   if (message) noticeTimer = setTimeout(() => { notice.hidden = true; }, kind === 'error' ? 14000 : 6500);
 }
 
-function years(records) {
-  return [...new Set(records.filter(record => record.date).map(record => Number(record.date.slice(0, 4))))].sort((a, b) => b - a);
-}
-
 function render() {
   const model = workspace();
   const current = page();
@@ -55,13 +46,17 @@ function render() {
     if (element.dataset.page === current) element.setAttribute('aria-current', 'page');
     else element.removeAttribute('aria-current');
   }
-  const available = years(model.records);
+  const available = model.years;
   byId('year').disabled = available.length === 0;
   byId('year').replaceChildren(...(available.length ? available.map(year => node('option', { value: year, selected: year === model.year }, year)) : [node('option', { value: '' }, 'Year')]));
+  renderEngine(model);
+  byId('view').replaceChildren(views[current](model, actions));
+}
+
+function renderEngine(model) {
   const live = model.review?.engine === 'gemini';
   const status = live ? 'Gemini active' : model.reviewing && state.configured && model.ai ? 'Connecting to Gemini' : 'Local evidence mode';
   byId('engine').replaceChildren(node('span', { class: 'engine-dot' + (live ? ' live' : '') }), status);
-  byId('view').replaceChildren(views[current](model, actions));
 }
 
 async function api(path, body) {
@@ -73,20 +68,13 @@ async function api(path, body) {
   throw new Error(response?.error || (result.status === 413 ? 'Request exceeds the 4 MiB limit.' : 'The request could not be completed.'));
 }
 
-function payload(model) {
-  return {
-    records: model.records, persona: model.persona, year: model.year, revisions: model.revisions,
-    ai: model.ai && state.configured, cacheScope: model.cacheScope,
-  };
-}
-
 async function refresh(model = workspace(), quiet = false) {
   if (!model.records.length) return false;
   const token = ++model.reviewToken;
   model.reviewing = true;
   if (workspace() === model) render();
   try {
-    const review = await api('review', payload(model));
+    const review = await api('review', payload(model, state.configured));
     if (token !== model.reviewToken) return false;
     model.review = review;
     return true;
@@ -96,7 +84,10 @@ async function refresh(model = workspace(), quiet = false) {
   } finally {
     if (token === model.reviewToken) {
       model.reviewing = false;
-      if (workspace() === model) render();
+      if (workspace() === model) {
+        if (['overview', 'insights', 'plan'].includes(page())) render();
+        else renderEngine(model);
+      }
     }
   }
 }
@@ -109,35 +100,18 @@ async function switchSpace(id) {
   model.loading = true;
   render();
   try {
-    const sample = await api('sample?persona=' + id);
-    model.records = sample.records.map(record => ({ ...record, privateLocked: record.private }));
-    model.year = years(model.records)[0] || null;
+    const [sample] = await Promise.all([api('sample?persona=' + id), configuration]);
+    appendRecords(model, sample.records);
     model.loaded = true;
+    model.loading = false;
     await refresh(model);
   } catch (error) {
-    if (workspace() === model) notify(error.message, 'error');
-  } finally {
     model.loading = false;
-    if (workspace() === model) render();
+    if (workspace() === model) {
+      render();
+      notify(error.message, 'error');
+    }
   }
-}
-
-function invalidateStory(model = workspace()) {
-  model.storyToken++;
-  model.storing = false;
-  model.story = null;
-}
-
-function resetReview(model) {
-  model.reviewToken++;
-  model.review = null;
-  model.reviewing = false;
-  model.chatToken++;
-  model.chats = [];
-  model.asking = false;
-  model.askFocus = [];
-  model.revisions = [];
-  invalidateStory(model);
 }
 
 const openImport = setupImport(files => api('ingest', { files }), acceptImport);
@@ -146,9 +120,7 @@ function acceptImport(records, useGemini, problems) {
   const model = workspace('custom');
   if (model.records.length + records.length > state.limit) throw new Error('The workspace can hold at most ' + state.limit + ' records.');
   model.ai = useGemini;
-  model.records.push(...records.map(record => ({ ...record, privateLocked: record.private })));
-  const available = years(model.records);
-  model.year ??= available[0] || null;
+  appendRecords(model, records);
   // Appending evidence preserves saved refinements and the selected year.
   model.review = null;
   invalidateStory(model);
@@ -169,7 +141,7 @@ const actions = {
     go('sources');
   },
   evidence(id) {
-    const record = workspace().records.find(candidate => candidate.id === id);
+    const record = workspace().byId.get(id);
     if (!record) return;
     byId('evidence-title').textContent = record.source;
     byId('evidence-meta').textContent = [dateLabel(record.date), record.location, sourceStyle(record.sourceType)[2]].join(' · ');
@@ -186,7 +158,7 @@ const actions = {
   },
   privacy(id) {
     const model = workspace();
-    const record = model.records.find(candidate => candidate.id === id);
+    const record = model.byId.get(id);
     if (!record || record.privateLocked) return null;
     record.private = !record.private;
     invalidateStory(model);
@@ -215,7 +187,7 @@ const actions = {
     model.asking = true;
     render();
     try {
-      turn.answer = await api('ask', { ...payload(model), question, focus: model.askFocus, history });
+      turn.answer = await api('ask', { ...payload(model, state.configured), question, focus: model.askFocus, history });
     } catch (error) {
       turn.error = error.message;
       if (token === model.chatToken && !model.askDraft) model.askDraft = question;
@@ -237,7 +209,7 @@ const actions = {
     byId('revision-dialog').showModal();
     byId('revision').focus();
   },
-  invalidateStory,
+  invalidateStory: () => invalidateStory(workspace()),
   async story() {
     const model = workspace();
     if (model.storing) return;
@@ -246,7 +218,7 @@ const actions = {
     model.story = null;
     render();
     try {
-      const draft = await api('story', { ...payload(model), terms: model.terms });
+      const draft = await api('story', { ...payload(model, state.configured), terms: model.terms });
       if (token === model.storyToken) model.story = draft;
     } catch (error) {
       if (token === model.storyToken && workspace() === model) notify(error.message, 'error');
@@ -279,11 +251,7 @@ const actions = {
 byId('dataset').addEventListener('change', event => switchSpace(event.target.value));
 byId('year').addEventListener('change', event => {
   const model = workspace();
-  model.revisionsByYear.set(model.year, model.revisions);
-  model.year = Number(event.target.value) || null;
-  model.monthFilter = '';
-  resetReview(model);
-  model.revisions = model.revisionsByYear.get(model.year) || [];
+  selectYear(model, Number(event.target.value) || null);
   refresh(model);
 });
 document.querySelector('.skip-link').addEventListener('click', event => {
@@ -337,9 +305,8 @@ byId('revision-form').addEventListener('submit', async event => {
 });
 
 render();
-try {
-  const config = await api('config');
+const configuration = api('config').then(config => {
   state.configured = config.geminiConfigured;
   state.limit = config.maxRecords;
-} catch (error) { notify(error.message, 'error'); }
+}).catch(error => notify(error.message, 'error'));
 await switchSpace(state.active);

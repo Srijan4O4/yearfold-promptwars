@@ -7,7 +7,7 @@ import { basename, extname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseSource } from './parse.ts';
 import { cacheKey, PostLimit, ResponseCache } from './request-limits.ts';
-import { sample } from './samples.ts';
+import { resolveSample, sample } from './samples.ts';
 import { MAX_RECORDS, object } from './types.ts';
 import { readInput, Workflow } from './workflow.ts';
 
@@ -89,8 +89,16 @@ type HandlerOptions = {
   rateLimit?: PostLimit;
 };
 
+function clientAddress(request: IncomingMessage, vercel = false) {
+  const forwarded = vercel ? request.headers['x-vercel-forwarded-for'] : undefined;
+  const client = typeof forwarded === 'string' ? forwarded.split(',', 1)[0].trim() : '';
+  const ip = isIP(client) ? client : request.socket.remoteAddress || 'unknown';
+  return ip.replace(/^::ffff:/i, '');
+}
+
 export function makeHandler(workflow = new Workflow(), options: HandlerOptions = {}) {
   const limiter = options.rateLimit ?? new PostLimit();
+  const imports = new PostLimit(15);
   const cache = new ResponseCache();
   return async (request: IncomingMessage, response: ServerResponse) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -108,21 +116,17 @@ export function makeHandler(workflow = new Workflow(), options: HandlerOptions =
       if (request.method === 'GET' && path === '/api/sample') return json(response, 200, await sample(url.searchParams.get('persona') === 'team' ? 'team' : 'personal'));
       if (request.method === 'POST' && (path === '/api/ingest' || analysisPaths.has(path))) {
         checkPost(request);
-        if (analysisPaths.has(path)) {
-          const forwarded = options.vercel ? request.headers['x-vercel-forwarded-for'] : undefined;
-          const client = typeof forwarded === 'string' ? forwarded.split(',', 1)[0].trim() : '';
-          const ip = isIP(client) ? client : request.socket.remoteAddress || 'unknown';
-          const retryIn = limiter.retryIn(ip.replace(/^::ffff:/i, ''));
-          if (retryIn) {
-            response.setHeader('Retry-After', retryIn);
-            throw new RequestError('Too many analysis requests. Try again in ' + retryIn + ' seconds.', 429);
-          }
+        const quota = path === '/api/ingest' ? imports : limiter;
+        const retryIn = quota.retryIn(clientAddress(request, options.vercel));
+        if (retryIn) {
+          response.setHeader('Retry-After', retryIn);
+          throw new RequestError('Too many requests. Try again in ' + retryIn + ' seconds.', 429);
         }
         const body = await readBody(request);
         if (path === '/api/ingest') return json(response, 200, ingest(body));
         const key = workflow.gemini.configured ? cacheKey(path, body) : null;
         const result = await cache.run(key, async () => {
-          const input = readInput(body);
+          const input = readInput(await resolveSample(body));
           if (path === '/api/review') return workflow.review(input);
           if (path === '/api/ask') return workflow.ask(input, body);
           return workflow.story(input, body.terms);

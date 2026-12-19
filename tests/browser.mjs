@@ -37,12 +37,18 @@ try {
   await page.addInitScript({ path: axe });
   await page.goto('http://127.0.0.1:' + server.address().port);
   await page.getByRole('heading', { name: 'What stands out' }).waitFor();
-  for (const width of [1280, 320]) {
+  for (const width of [1280, 861, 621, 401, 320]) {
     await page.setViewportSize({ width, height: 850 });
     for (const route of ['overview', 'sources', 'insights', 'ask', 'plan', 'story']) {
       await page.locator('[data-page="' + route + '"]').press('Enter');
       await page.locator('[aria-current="page"][data-page="' + route + '"]').waitFor();
       await audit(page, route + ' at ' + width);
+      if (route === 'overview') {
+        await page.locator('.month-table summary').press('Enter');
+        await page.locator('.month-table tbody tr').last().waitFor();
+        assert.equal(await page.locator('.month-table tbody tr').count(), 12);
+        await audit(page, 'Monthly table at ' + width);
+      }
     }
   }
   await page.locator('[data-page="sources"]').press('Enter');
@@ -56,10 +62,23 @@ try {
     '2026-03-02: Second late shift. Energy: 2',
     '2026-04-02: Added backup rotation. Energy: 4 #turning_point',
     '2026-04-03: Protected a morning. Energy: 5',
-    '2026-04-04: [private] Cedar Lake',
+    '2026-04-04: [private] Cedar Lake <img src=x onerror="alert(1)">',
   ].join('\n'));
+  const release = Promise.withResolvers();
+  await page.route('**/api/review', async route => {
+    await release.promise;
+    await route.continue();
+  }, { times: 1 });
   await page.getByRole('button', { name: 'Import sources' }).press('Enter');
   await page.getByText(/5 records imported/).waitFor();
+  const search = page.getByRole('searchbox', { name: 'Search records' });
+  await search.fill('Cedar Lake');
+  assert.match(await page.locator('.record-link').innerText(), /<img src=x/);
+  assert.equal(await page.locator('.record-link img').count(), 0);
+  const previousStatus = await page.locator('#engine .engine-dot').elementHandle();
+  release.resolve();
+  await previousStatus.waitForElementState('hidden');
+  assert.ok(await search.evaluate(input => document.activeElement === input && input.value === 'Cedar Lake'));
   await page.locator('[data-page="insights"]').press('Enter');
   const cite = page.locator('.citation').first();
   await cite.press('Enter');

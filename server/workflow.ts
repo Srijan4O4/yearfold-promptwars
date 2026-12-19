@@ -47,7 +47,7 @@ export function readInput(value: unknown): ReviewInput {
       source: clean(data.source, 120) || 'Source', location: clean(data.location, 70),
       currency: clean(data.currency, 12), date: parseDate(data.date),
       tags: Array.isArray(data.tags) ? data.tags.slice(0, 12).map(tag => clean(tag, 80)).filter(Boolean) : [],
-      private: data.private === true || privateMarker.test(text),
+      private: data.private === true || privateMarker.test(text) || (typeof data.text === 'string' && data.text.length > text.length && privateMarker.test(data.text)),
     };
   });
   const years = availableYears(records);
@@ -85,9 +85,11 @@ function readReview(value: unknown, allowed: Set<string>): Review | null {
 }
 
 function concise(record: RecordItem, publicOnly = false) {
-  const base = { id: record.id, date: record.date, text: record.text.slice(0, 760), tags: record.tags };
+  const base = { id: record.id, date: record.date || undefined, text: record.text.slice(0, 760) };
   return publicOnly ? base : {
-    ...base, source: record.source, type: record.sourceType, energy: record.energy, amount: record.amount, currency: record.currency,
+    ...base, type: record.sourceType,
+    tags: record.tags.length ? record.tags : undefined,
+    energy: record.energy ?? undefined, amount: record.amount ?? undefined, currency: record.currency || undefined,
   };
 }
 
@@ -119,7 +121,7 @@ export class Workflow {
     const metrics = summarize(input.records, year);
     let engine: Engine = 'local';
     let review: Review | null = null;
-    if (input.ai && this.gemini.configured && records.length) {
+    if (input.ai && this.gemini.available && records.length) {
       const latest = revisions.at(-1);
       const focus = latest ? relevant(records, latest.note, latest.ids) : [];
       const context = chooseContext(records, focus);
@@ -141,7 +143,7 @@ export class Workflow {
       const entry = object(item);
       return { question: clean(entry.question, 500), answer: clean(entry.answer, 450) };
     }) : [];
-    if (input.ai && this.gemini.configured && records.length) {
+    if (input.ai && this.gemini.available && records.length) {
       const query = [history.at(-1)?.question, question].filter(Boolean).join(' ');
       const context = chooseContext(records, relevant(records, query, selected));
       const result = object(await this.gemini.generate('ask', {
@@ -169,7 +171,7 @@ export class Workflow {
     if (!records.length) return { story: null, verified: false, excluded, publicCount: 0, engine: 'local' as const };
     let story: Story | null = null;
     let engine: Engine = 'local';
-    if (input.ai && this.gemini.configured) {
+    if (input.ai && this.gemini.available) {
       const context = chooseContext(records, relevant(records, '', focus), 54);
       const proposal = await this.gemini.generate('story', {
         year: input.year, persona: input.persona, records: context.map(record => concise(record, true)),

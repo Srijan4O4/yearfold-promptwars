@@ -32,6 +32,7 @@ export class Gemini {
   readonly model: string;
   readonly request: typeof fetch;
   private retryAfter = 0;
+  private active = 0;
 
   constructor(key = process.env.GEMINI_API_KEY || '', model = process.env.GEMINI_MODEL || DEFAULT_MODEL, request = fetch) {
     this.key = key.trim();
@@ -41,8 +42,13 @@ export class Gemini {
 
   get configured(): boolean { return Boolean(this.key); }
 
+  get available(): boolean {
+    return this.configured && Date.now() >= this.retryAfter && this.active < 8;
+  }
+
   async generate(task: keyof typeof instructions, input: unknown, schema: Schema): Promise<unknown> {
-    if (!this.configured || Date.now() < this.retryAfter) return null;
+    if (!this.available) return null;
+    this.active++;
     try {
       const response = await this.request('https://generativelanguage.googleapis.com/v1beta/models/' + this.model + ':generateContent', {
         method: 'POST',
@@ -57,6 +63,7 @@ export class Gemini {
       });
       if (!response.ok) {
         if ([401, 403, 404, 429, 503].includes(response.status)) this.retryAfter = Date.now() + 25000;
+        await response.body?.cancel();
         return null;
       }
       const data = await response.json();
@@ -65,6 +72,8 @@ export class Gemini {
       return JSON.parse(answer);
     } catch {
       return null;
+    } finally {
+      this.active--;
     }
   }
 }

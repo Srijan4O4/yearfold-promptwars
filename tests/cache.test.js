@@ -3,6 +3,18 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { cacheKey, ResponseCache } from '../server/request-limits.ts';
 
+test('only pristine bundled reviews share cache entries between workspaces', () => {
+  const demo = { sample: 'personal', year: 2026, ai: true, revisions: [], privateIds: [] };
+  const key = (changes, path = '/api/review') => cacheKey(path, { ...demo, cacheScope: randomUUID(), ...changes });
+  assert.equal(key(), key());
+  assert.notEqual(key(), key({ sample: 'team' }));
+  assert.notEqual(key(), key({ year: 2025 }));
+  for (const patch of [{ privateIds: ['example'] }, { records: [] }, { revisions: [{ note: 'edit' }] }]) {
+    assert.notEqual(key(patch), key(patch));
+  }
+  for (const path of ['/api/ask', '/api/story']) assert.notEqual(key({}, path), key({}, path));
+});
+
 test('cache keys isolate tabs, routes, and privacy changes and require Gemini consent', () => {
   const first = { ai: true, cacheScope: randomUUID(), terms: 'example' };
   const hash = cacheKey('/api/story', first);

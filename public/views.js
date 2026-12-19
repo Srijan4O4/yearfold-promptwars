@@ -1,5 +1,8 @@
 import { button, chip, dateLabel, empty, icon, link, node, sourceStyle } from './ui.js';
 
+const months = Array.from({ length: 12 }, (_, index) => ({
+  month: index + 1, label: new Date(2026, index, 1).toLocaleString('en', { month: 'long' }),
+}));
 const count = (value, unit) => value + ' ' + unit + (value === 1 ? '' : 's');
 const pageHeading = (eyebrow, title, subtitle, action) => node('header', { class: 'page-heading' },
   node('div', {}, node('p', { class: 'eyebrow' }, eyebrow), node('h1', {}, title), node('p', { class: 'lede' }, subtitle)), action);
@@ -25,8 +28,7 @@ function sorted(records) {
   return [...records].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 }
 
-export function citations(ids, records, show, maximum = 4) {
-  const available = new Map(records.map(record => [record.id, record]));
+function citations(ids, available, show, maximum = 4) {
   const citations = ids.flatMap((id, index) => {
     const record = available.get(id);
     if (!record) return [];
@@ -60,6 +62,19 @@ function stats(metrics, findingCount) {
       node('span', { class: 'stat-number' }, value), node('h2', {}, label), node('p', {}, extra))));
 }
 
+function monthlyTable(months) {
+  const details = node('details', { class: 'month-table' }, node('summary', {}, 'View monthly counts and energy'));
+  details.addEventListener('toggle', () => {
+    details.append(node('table', {},
+      node('caption', {}, 'Monthly evidence and average energy out of 5'),
+      node('thead', {}, node('tr', {}, ['Month', 'Records', 'Ratings', 'Energy'].map(label => node('th', { scope: 'col' }, label)))),
+      node('tbody', {}, months.map(month => node('tr', {},
+        node('th', { scope: 'row' }, month.label), node('td', {}, month.count),
+        node('td', {}, month.ratings), node('td', {}, month.energy ?? 'None'))))));
+  }, { once: true });
+  return details;
+}
+
 function timeline(metrics, actions) {
   const max = Math.max(4, ...metrics.months.map(month => month.count));
   const step = Math.max(1, Math.ceil(max / 4));
@@ -81,7 +96,8 @@ function timeline(metrics, actions) {
       chip('By month', 'neutral', 'chart')),
     node('div', { class: 'chart' }, marks, node('div', { class: 'bars' }, bars)),
     node('div', { class: 'chart-footer' }, node('span', { class: 'legend-square' }), 'Records imported',
-      node('span', { class: 'coverage-label' }, metrics.year ? count(covered, 'month') + ' of evidence' : 'No dated evidence')));
+      node('span', { class: 'coverage-label' }, metrics.year ? count(covered, 'month') + ' of evidence' : 'No dated evidence')),
+    metrics.year && monthlyTable(metrics.months));
 }
 
 function sourceSummary(records) {
@@ -102,7 +118,7 @@ function findingCard(finding, model, actions, compact = false) {
       chip(finding.confidence + ' evidence', 'neutral')),
     node(compact ? 'h3' : 'h2', {}, finding.title),
     node('p', { class: 'finding-text' }, finding.text),
-    citations(finding.ids, model.records, actions.evidence, compact ? 1 : 4),
+    citations(finding.ids, model.byId, actions.evidence, compact ? 1 : 4),
     !compact && node('p', { class: 'limitation' }, icon('info', 16), finding.limitation),
     !compact && node('div', { class: 'finding-actions' },
       button('Challenge finding', { icon: 'pencil', style: 'quiet', onClick: () => actions.revise(finding), disabled: model.reviewing }),
@@ -165,7 +181,6 @@ export function sourcesView(model, actions) {
   const sourceOptions = [...new Set(records.map(record => record.source))];
   const select = node('select', { 'aria-label': 'Filter by source' }, node('option', { value: '' }, 'All sources'),
     sourceOptions.map(source => node('option', { value: source, selected: model.sourceFilter === source }, source)));
-  const months = model.review?.metrics.months || [];
   const month = node('select', { 'aria-label': 'Filter by month' },
     node('option', { value: '' }, 'All months'), months.map(item => node('option', {
       value: item.month, selected: Number(model.monthFilter) === item.month,
@@ -253,7 +268,7 @@ export function askView(model, actions) {
             node('div', { class: 'chat-name' }, icon('sparkle', 17), 'Yearfold', chip(turn.answer.engine === 'gemini' ? 'Gemini' : 'Local analysis', 'neutral')),
             node('p', { class: 'answer-copy' }, turn.answer.text),
             node('p', { class: 'limitation' }, icon('info', 16), turn.answer.limitation),
-            citations(turn.answer.ids, model.records, actions.evidence),
+            citations(turn.answer.ids, model.byId, actions.evidence),
             turn.answer.ids.length && button('Use this to refine the review', { icon: 'pencil', style: 'quiet', onClick: () => actions.revise({ title: 'the answer to your question', ids: turn.answer.ids }) }))
             : turn.error ? node('p', { class: 'form-warning' }, turn.error) : busy('Checking the evidence…')))
           : node('div', { class: 'chat-intro' }, node('span', { class: 'round-icon lavender' }, icon('sparkle', 23)),
@@ -275,7 +290,7 @@ export function planView(model, actions) {
       chip(action.period, 'lavender', 'flag'),
       node('h2', {}, action.title), node('p', {}, action.step),
       node('div', { class: 'measure' }, icon('target'), node('div', {}, node('strong', {}, 'How to measure it'), node('p', {}, action.measure))),
-      citations(action.ids, model.records, actions.evidence, 3)))) : !model.records.length ? noRecords(actions) : null);
+      citations(action.ids, model.byId, actions.evidence, 3)))) : !model.records.length ? noRecords(actions) : null);
 }
 
 export function storyView(model, actions) {
