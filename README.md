@@ -50,7 +50,7 @@ Gemini integration uses the documented JSON response schema with the Generate Co
 ## Assumptions
 
 - A review defaults to the newest detected year. Undated records can inform qualitative analysis but are excluded from monthly counts. CSV/text dates support ISO, full English month names with a year, and month/day/year. Calendar timestamps use the date shown in the export.
-- The workspace accepts up to 1,200 records, with at most eight sources per import and 750 KiB per file. Imports are UTF-8. Recurring ICS rules are not expanded; present VEVENT entries are used.
+- The workspace accepts up to 1,200 records, with at most eight sources per import and 750 KiB per file. Imports are UTF-8. ICS imports use the VEVENT entries present in the calendar export. Recurrence rules stay unexpanded.
 - Energy ratings are optional on a 1–5 scale. Local rankings need at least two ratings for a month comparison. They describe the available ratings and do not establish causation. Spending totals keep currencies separate.
 - Privacy terms are explicit words or phrases. Related ideas can be phrased differently, so mark the relevant records or add known aliases and inspect the preview before sharing. Imported privacy flags are locked in the workspace. Export is plain text and omits citations, filenames, and record IDs unless they already occur in eligible source text.
 - Browser state lasts until the tab is reloaded or closed. Only the generated story is downloadable.
