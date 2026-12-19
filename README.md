@@ -23,7 +23,7 @@ Open [Yearfold on localhost](http://127.0.0.1:3000). In a restricted shell, use 
 
 Copy .env.example to .env and set GEMINI_API_KEY, then restart the server. GEMINI_MODEL defaults to gemini-3.5-flash-lite and can be set to another model available to your project. HOST and PORT default to 127.0.0.1 and 3000. The browser never receives the key.
 
-Gemini is enabled for the fictional samples when configured. For your own data, select **Use Gemini for this import** in **Add sources** or enable it later in **Workspace settings**. The import checkbox starts unchecked. When enabled, selected evidence, including records marked private for sharing, can be sent to Gemini during review and Q&A. The story request uses only its privacy-filtered input. Local mode remains available without a key, on timeout, or when validated model output is unavailable. The interface displays the review’s engine.
+Gemini is enabled for the fictional samples when configured. For your own data, select **Use Gemini for this import** in **Add sources** or enable it later in **Workspace settings**. Your first import defaults to local analysis. Later imports show your current workspace choice. When enabled, selected evidence, including records marked private for sharing, can be sent to Gemini during review and Q&A. The story request uses only its privacy-filtered input. Local mode remains available without a key, on timeout, or when validated model output is unavailable. The interface displays the review’s engine.
 
 ### Deploy to Vercel
 
@@ -65,8 +65,11 @@ Gemini integration uses the documented JSON response schema with the Generate Co
 
 ~~~sh
 npm ci
-npm test
-npm run typecheck
+npm run check
 ~~~
+
+The combined check runs TypeScript, the Node test suite and a headless Chrome workflow. Install Chrome or set BROWSER_CHANNEL to msedge for an installed Edge browser. Run npm test for the server suite alone or npm run test:browser for the browser checks. GitHub Actions runs the combined check on pushes to main and on pull requests.
+
+The browser test uses keyboard navigation to import, inspect a citation, refine a finding, review the plan, ask a question, and download a privacy-checked story. It checks focus return, export invalidation and page overflow, and runs axe-core across all six views at 320 and 1280 CSS pixels. Automated checks cover a subset of accessibility requirements. For a manual check, use a screen reader to follow the status announcements and inspect chart values while tabbing across months.
 
 The automated suite runs without a Gemini key. It covers parsing, gaps, citations, privacy filtering, refinement propagation, the Vercel entry point, malformed and oversized HTTP requests, per-IP throttling, cache isolation and eviction, and Gemini’s 429 cooldown. To verify with Gemini, configure a key, open a fictional sample, and run a review, question, and story preview.

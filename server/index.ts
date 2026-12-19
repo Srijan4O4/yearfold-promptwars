@@ -1,3 +1,4 @@
+import { RequestError } from './errors.ts';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -18,11 +19,6 @@ const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2',
 };
-
-class RequestError extends Error {
-  readonly status: number;
-  constructor(message: string, status = 400) { super(message); this.status = status; }
-}
 
 function checkPost(request: IncomingMessage) {
   if (request.headers['sec-fetch-site'] === 'cross-site') throw new RequestError('Cross-site requests are unavailable.', 403);
@@ -53,21 +49,21 @@ async function readBody(request: IncomingMessage) {
 }
 
 function ingest(body: Record<string, unknown>) {
-  if (!Array.isArray(body.files) || body.files.length < 1 || body.files.length > 8) throw new Error('Add between one and eight files.');
+  if (!Array.isArray(body.files) || body.files.length < 1 || body.files.length > 8) throw new RequestError('Add between one and eight files.');
   const errors: Array<{ name: string; message: string }> = [];
   const records = body.files.flatMap(value => {
     const file = object(value);
     const name = typeof file.name === 'string' ? basename(file.name.replaceAll('\\', '/')).slice(0, 120) : 'Source';
     try {
-      if (typeof file.content !== 'string') throw new Error('Expected a UTF-8 text file.');
-      if (Buffer.byteLength(file.content) > maxFile) throw new Error('This file exceeds the 750 KB limit.');
+      if (typeof file.content !== 'string') throw new RequestError('Expected a UTF-8 text file.');
+      if (Buffer.byteLength(file.content) > maxFile) throw new RequestError('This file exceeds the 750 KB limit.');
       return parseSource(name, file.content);
     } catch (error) {
       errors.push({ name, message: error instanceof Error ? error.message : 'Unable to read the file.' });
       return [];
     }
   });
-  if (records.length > MAX_RECORDS) throw new Error('This import exceeds the ' + MAX_RECORDS + ' record limit.');
+  if (records.length > MAX_RECORDS) throw new RequestError('This import exceeds the ' + MAX_RECORDS + ' record limit.');
   return { records, errors };
 }
 
@@ -140,10 +136,8 @@ export function makeHandler(workflow = new Workflow(), options: HandlerOptions =
     } catch (error) {
       if (response.destroyed || response.headersSent) return;
       request.resume();
-      const expected = error instanceof RequestError || (error instanceof Error && request.method === 'POST');
-      return json(response, error instanceof RequestError ? error.status : expected ? 400 : 500, {
-        error: expected && error instanceof Error ? error.message : 'The request could not be completed.',
-      });
+      if (error instanceof RequestError) return json(response, error.status, { error: error.message });
+      return json(response, 500, { error: 'The request could not be completed.' });
     }
   };
 }

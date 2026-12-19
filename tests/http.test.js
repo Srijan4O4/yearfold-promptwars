@@ -8,6 +8,17 @@ import { PostLimit } from '../server/request-limits.ts';
 import { Workflow } from '../server/workflow.ts';
 import vercelHandler from '../api/handler.ts';
 
+test('unexpected server errors stay out of API responses', async context => {
+  const workflow = new Workflow(new Gemini(''));
+  workflow.review = async () => { throw new Error('internal diagnostic'); };
+  const base = await listen(makeServer(workflow), context);
+  const result = await fetch(base + '/api/review', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"records":[]}',
+  });
+  assert.equal(result.status, 500);
+  assert.doesNotMatch(await result.text(), /internal diagnostic/);
+});
+
 async function listen(app, context) {
   app.listen(0, '127.0.0.1');
   await once(app, 'listening');

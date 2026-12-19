@@ -100,7 +100,7 @@ function findingCard(finding, model, actions, compact = false) {
   return node('article', { class: 'card finding' + (compact ? ' compact' : '') },
     node('div', { class: 'finding-top' }, chip(finding.kind, tone, glyph),
       chip(finding.confidence + ' evidence', 'neutral')),
-    node('h3', {}, finding.title),
+    node(compact ? 'h3' : 'h2', {}, finding.title),
     node('p', { class: 'finding-text' }, finding.text),
     citations(finding.ids, model.records, actions.evidence, compact ? 1 : 4),
     !compact && node('p', { class: 'limitation' }, icon('info', 16), finding.limitation),
@@ -138,6 +138,7 @@ export function overview(model, actions) {
 }
 
 function recordRow(record, actions) {
+  const privacyLabel = () => (record.private ? 'Private' : 'Mark private') + ' · ' + record.source + ' ' + record.location;
   return node('article', { class: 'record-row' },
     sourceIcon(record.sourceType),
     node('div', { class: 'record-main' },
@@ -150,9 +151,10 @@ function recordRow(record, actions) {
         if (!updated) return;
         const control = event.currentTarget;
         control.setAttribute('aria-pressed', String(updated.private));
+        control.setAttribute('aria-label', privacyLabel());
         control.classList.toggle('private', updated.private);
         control.replaceChildren(icon('lock', 16), updated.private ? 'Private' : 'Mark private');
-      }, 'aria-pressed': String(record.private), 'aria-label': 'Private record: ' + record.source + ' ' + record.location }));
+      }, 'aria-pressed': String(record.private), 'aria-label': privacyLabel() }));
 }
 
 export function sourcesView(model, actions) {

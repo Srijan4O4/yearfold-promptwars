@@ -10,19 +10,35 @@ export function availableYears(records: RecordItem[]): number[] {
 }
 
 export function summarize(records: RecordItem[], year: number | null): Metrics {
-  const selected = scope(records, year);
-  const months = MONTHS.map((label, i) => {
-    const dated = selected.filter(record => Number(record.date.slice(5, 7)) === i + 1);
-    const ratings = dated.flatMap(record => record.energy !== null ? [record.energy] : []);
-    return {
-      label, month: i + 1, count: dated.length, ratings: ratings.length,
-      energy: ratings.length ? Math.round(10 * ratings.reduce((sum, value) => sum + value, 0) / ratings.length) / 10 : null,
-      ids: dated.map(record => record.id),
-    };
-  });
+  const months: Metrics['months'] = MONTHS.map((label, index) => ({
+    label, month: index + 1, count: 0, ratings: 0, energy: null, ids: [],
+  }));
+  const sources = new Set<string>();
+  let outside = 0;
+  let undated = 0;
+  for (const record of records) {
+    if (year && record.date && Number(record.date.slice(0, 4)) !== year) {
+      outside++;
+      continue;
+    }
+    sources.add(record.source);
+    const month = months[Number(record.date.slice(5, 7)) - 1];
+    if (!month) {
+      undated++;
+      continue;
+    }
+    month.count++;
+    month.ids.push(record.id);
+    if (record.energy !== null) {
+      month.energy = (month.energy ?? 0) + record.energy;
+      month.ratings++;
+    }
+  }
+  for (const month of months) {
+    if (month.energy !== null) month.energy = Math.round(10 * month.energy / month.ratings) / 10;
+  }
   return {
-    year, months, total: selected.length, sources: new Set(selected.map(record => record.source)).size,
-    undated: selected.filter(record => !record.date).length, outside: records.length - selected.length,
+    year, months, total: records.length - outside, sources: sources.size, undated, outside,
   };
 }
 
@@ -35,6 +51,7 @@ function tokens(text: string): string[] {
 export function relevant(records: RecordItem[], query: string, preferred: string[] = []): RecordItem[] {
   const terms = [...new Set(tokens(query))];
   const known = new Set(preferred);
+  if (!terms.length) return known.size ? records.filter(record => known.has(record.id)) : [];
   return records.map(record => {
     const labels = MONTHS[Number(record.date.slice(5, 7)) - 1] || '';
     const haystack = new Set(tokens([record.text, record.tags.join(' '), record.date, labels, record.source].join(' ')));

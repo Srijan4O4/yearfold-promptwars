@@ -151,7 +151,7 @@ input[type="checkbox"] { accent-color: var(--purple); }
 .overview-page > .section-heading { margin-bottom: -10px; }
 .finding, .plan-card { padding: 19px; display: grid; align-content: start; gap: 12px; }
 .finding-top { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; justify-content: space-between; }
-.finding h3, .plan-card h2 { font-size: 18px; line-height: 1.25; letter-spacing: -.027em; }
+.finding h2, .finding h3, .plan-card h2 { font-size: 18px; line-height: 1.25; letter-spacing: -.027em; }
 .finding.compact { gap: 9px; padding: 14px; }
 .finding.compact h3 { font-size: 15px; }
 .finding-text, .plan-card > p { font-size: 13px; color: #433d54; }
@@ -266,7 +266,7 @@ textarea::placeholder { color: #766f84; }
   .sidebar-note > :not(.text-link) { display: none; }
   .sidebar-note .text-link { min-height: 27px; }
   .engine { margin: 0; }
-  .nav { display: flex; overflow-x: auto; gap: 3px; padding: 3px 5px; scrollbar-width: thin; }
+  .nav { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px 5px; }
   .nav a { font-size: 12px; min-height: 35px; padding: 5px 8px; white-space: nowrap; gap: 6px; }
   .nav a svg { width: 15px; height: 15px; }
   .topbar { height: 52px; }
@@ -291,6 +291,24 @@ textarea::placeholder { color: #766f84; }
   .button.privacy { padding-inline: 6px; }
   .search-control { width: 100%; }
   .chat-log, .ask-form { padding: 12px; }
+}
+@media (max-width: 400px) {
+  .nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nav a { padding-inline: 4px; }
+  .chart { overflow-x: auto; }
+  .gridline { min-width: 321px; }
+  .bars { min-width: 321px; }
+  .breadcrumb { display: none; }
+  .topbar-actions { width: 100%; justify-content: space-between; }
+}
+.page, .filters select, .search-control { min-width: 0; max-width: 100%; }
+.page { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.citation, .more-citations summary { min-height: 26px; }
+.bar-fill { background: #9071d0; }
+.dropzone:focus-within { outline: 3px solid var(--purple); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .bar-fill { background: ButtonText; forced-color-adjust: none; }
+  .nav a[aria-current="page"] { border: 2px solid Highlight; }
 }
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: none; }

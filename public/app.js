@@ -1,3 +1,4 @@
+import { setupImport } from './import.js';
 import { button, chip, dateLabel, icon, node, sourceStyle } from './ui.js';
 import { askView, insightsView, overview, planView, sourcesView, storyView } from './views.js';
 
@@ -5,7 +6,7 @@ const byId = id => document.getElementById(id);
 const views = { overview, sources: sourcesView, insights: insightsView, ask: askView, plan: planView, story: storyView };
 const labels = { overview: 'Overview', sources: 'Sources', insights: 'Insights', ask: 'Ask Yearfold', plan: 'Year-ahead plan', story: 'Shareable story' };
 const state = { spaces: new Map(), active: 'personal', configured: false, limit: 1200 };
-let files = [], revisionTarget = null, noticeTimer;
+let revisionTarget = null, noticeTimer;
 
 for (const element of document.querySelectorAll('[data-icon]')) element.append(icon(element.dataset.icon));
 
@@ -47,6 +48,7 @@ function years(records) {
 function render() {
   const model = workspace();
   const current = page();
+  document.title = labels[current] + ' · Yearfold';
   byId('page-name').textContent = labels[current];
   byId('dataset').value = state.active;
   for (const element of document.querySelectorAll('[data-page]')) {
@@ -138,16 +140,26 @@ function resetReview(model) {
   invalidateStory(model);
 }
 
+const openImport = setupImport(files => api('ingest', { files }), acceptImport);
+
+function acceptImport(records, useGemini, problems) {
+  const model = workspace('custom');
+  if (model.records.length + records.length > state.limit) throw new Error('The workspace can hold at most ' + state.limit + ' records.');
+  model.ai = useGemini;
+  model.records.push(...records.map(record => ({ ...record, privateLocked: record.private })));
+  const available = years(model.records);
+  model.year ??= available[0] || null;
+  // Appending evidence preserves saved refinements and the selected year.
+  model.review = null;
+  invalidateStory(model);
+  state.active = 'custom';
+  go('sources');
+  notify(records.length + (records.length === 1 ? ' record imported. ' : ' records imported. ') + problems, problems ? 'error' : 'success');
+  refresh(model);
+}
+
 const actions = {
-  add() {
-    byId('add-error').hidden = true;
-    byId('import-gemini').checked = workspace('custom').ai && state.configured;
-    byId('import-gemini').disabled = !state.configured;
-    byId('import-gemini-hint').textContent = state.configured
-      ? 'This enables Gemini review and Q&A for My data. Selected records, including records marked private for sharing, may be sent to Google.'
-      : 'Set GEMINI_API_KEY on the server to enable Gemini. Imports use local evidence mode by default.';
-    byId('add-dialog').showModal();
-  },
+  add: () => openImport(state.configured, workspace('custom').ai),
   refresh: () => refresh(),
   month(month) {
     const model = workspace();
@@ -274,6 +286,11 @@ byId('year').addEventListener('change', event => {
   model.revisions = model.revisionsByYear.get(model.year) || [];
   refresh(model);
 });
+document.querySelector('.skip-link').addEventListener('click', event => {
+  event.preventDefault();
+  byId('content').focus();
+  byId('content').scrollIntoView();
+});
 window.addEventListener('hashchange', () => {
   render();
   byId('content').focus({ preventScroll: true });
@@ -302,63 +319,6 @@ byId('workspace-info').addEventListener('click', () => {
       : 'Set GEMINI_API_KEY on the server to enable Gemini. Local mode can import data, compute findings, and build a story.'),
     node('label', { class: 'field-label' }, 'Review type', persona));
   byId('workspace-dialog').showModal();
-});
-
-function displayFiles() {
-  byId('selected-files').textContent = files.length ? files.map(file => file.name).join(', ') : '';
-}
-
-byId('files').addEventListener('change', event => { files = Array.from(event.target.files); displayFiles(); });
-const dropzone = byId('dropzone');
-dropzone.addEventListener('dragover', event => { event.preventDefault(); dropzone.classList.add('dragging'); });
-dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragging'));
-dropzone.addEventListener('drop', event => {
-  event.preventDefault();
-  dropzone.classList.remove('dragging');
-  files = Array.from(event.dataTransfer.files);
-  displayFiles();
-});
-
-byId('add-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const input = byId('paste').value.trim();
-  const useGemini = state.configured && byId('import-gemini').checked;
-  const errorBox = byId('add-error');
-  const submit = byId('import-button');
-  errorBox.hidden = true;
-  submit.disabled = true;
-  try {
-    if (!files.length && !input) throw new Error('Choose a file or paste some notes.');
-    if (files.length + Number(Boolean(input)) > 8) throw new Error('Import at most eight files or pasted sources at a time.');
-    if (files.some(file => file.size > 750 * 1024)) throw new Error('Each file must be 750 KB or less.');
-    const sources = await Promise.all(files.map(async file => ({
-      name: file.name, content: new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()),
-    })));
-    if (input) sources.push({ name: 'Pasted notes.txt', content: input });
-    const batch = await api('ingest', { files: sources });
-    const problems = batch.errors.map(item => item.name + ': ' + item.message).join(' ');
-    if (!batch.records.length) throw new Error(problems || 'No records were imported.');
-    const model = workspace('custom');
-    if (model.records.length + batch.records.length > state.limit) throw new Error('The workspace can hold at most ' + state.limit + ' records.');
-    model.ai = useGemini;
-    model.records.push(...batch.records.map(record => ({ ...record, privateLocked: record.private })));
-    const available = years(model.records);
-    model.year ??= available[0] || null;
-    // Appending evidence preserves saved refinements and the selected year.
-    model.review = null;
-    invalidateStory(model);
-    state.active = 'custom';
-    files = [];
-    byId('add-form').reset();
-    displayFiles();
-    byId('add-dialog').close();
-    go('sources');
-    notify(batch.records.length + (batch.records.length === 1 ? ' record imported. ' : ' records imported. ') + problems, problems ? 'error' : 'success');
-    refresh(model);
-  } catch (error) {
-    errorBox.textContent = error instanceof TypeError ? 'Unable to read the files as UTF-8 text.' : error.message;
-    errorBox.hidden = false;
-  } finally { submit.disabled = false; }
 });
 
 byId('revision-form').addEventListener('submit', async event => {

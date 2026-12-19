@@ -1,3 +1,4 @@
+import { RequestError } from './errors.ts';
 import { privateMarker } from './parse.ts';
 import type { RecordItem, Revision, Story } from './types.ts';
 
@@ -18,15 +19,9 @@ function normalized(value: string): string {
 }
 
 export function privacyTerms(value: unknown): string[] {
-  return typeof value === 'string' ? [...new Set(value.slice(0, 1600).split(/[,;\n]/).map(term => term.trim()).filter(term => normalized(term)))].slice(0, 40) : [];
-}
-
-function contains(haystacks: string[], needle: string): boolean {
-  const words = normalized(needle);
-  if (!words) return false;
-  // Punctuation variants are normalized and alphanumeric identifiers can be split by whitespace.
-  const folded = words.replaceAll(' ', '');
-  return haystacks.some(value => value.includes(words) || (folded.length >= 5 && value.replaceAll(' ', '').includes(folded)));
+  if (value == null) return [];
+  if (typeof value !== 'string' || value.length > 1600) throw new RequestError('Enter private terms as text up to 1,600 characters.');
+  return [...new Set(value.split(/[,;\n]/).map(normalized).filter(Boolean))];
 }
 
 function mask(value: string): string {
@@ -34,7 +29,9 @@ function mask(value: string): string {
 }
 
 function shareText(value: string): string {
+  if (!value) return '';
   const text = mask(value.normalize('NFKC'));
+  if (!markerPattern.test(text)) return text;
   return text.split(' · ').flatMap(part => Array.from(sentences.segment(part), item => item.segment.trim())
     .filter(sentence => sentence && !markerPattern.test(sentence)).join(' ') || []).join(' · ');
 }
@@ -54,9 +51,16 @@ function privatePassages(records: RecordItem[]): Set<string> {
 export function publicEvidence(records: RecordItem[], terms: string[], revisions: Revision[]) {
   const flagged = records.filter(record => record.private || privateMarker.test(record.text));
   const passages = privatePassages(flagged);
+  const keywords = terms.map(normalized).filter(Boolean);
+  const folded = keywords.map(word => word.replaceAll(' ', '')).filter(word => word.length >= 5);
   const forbidden = (value: string) => {
+    if (!keywords.length && !passages.size) return false;
     const haystack = normalized(value);
-    if (terms.some(term => contains([haystack], term))) return true;
+    if (keywords.some(word => haystack.includes(word))) return true;
+    if (folded.length) {
+      const compact = haystack.replaceAll(' ', '');
+      if (folded.some(word => compact.includes(word))) return true;
+    }
     if (!passages.size) return false;
     const words = haystack.split(' ');
     return words.some((_, index) => {

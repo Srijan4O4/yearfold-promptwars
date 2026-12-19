@@ -1,3 +1,4 @@
+import { RequestError } from './errors.ts';
 import { availableYears, chooseContext, relevant, scope, summarize } from './evidence.ts';
 import { Gemini, enumString, list, shape, string } from './gemini.ts';
 import { localAnswer, localReview, localStory } from './local.ts';
@@ -30,13 +31,13 @@ function verifiedIds(value: unknown, allowed: Set<string>): string[] {
 
 export function readInput(value: unknown): ReviewInput {
   const input = object(value);
-  if (!Array.isArray(input.records) || input.records.length > MAX_RECORDS) throw new Error('Send a list with at most ' + MAX_RECORDS + ' evidence records.');
+  if (!Array.isArray(input.records) || input.records.length > MAX_RECORDS) throw new RequestError('Send a list with at most ' + MAX_RECORDS + ' evidence records.');
   const seen = new Set<string>();
   const records = input.records.map((item): RecordItem => {
     const data = object(item);
     const id = clean(data.id, 60);
     const text = clean(data.text);
-    if (!/^[\w-]+$/.test(id) || seen.has(id) || !text) throw new Error('Every record must have a unique ID and text.');
+    if (!/^[\w-]+$/.test(id) || seen.has(id) || !text) throw new RequestError('Every record must have a unique ID and text.');
     seen.add(id);
     const energy = typeof data.energy === 'number' && data.energy >= 1 && data.energy <= 5 ? data.energy : null;
     const amount = typeof data.amount === 'number' && Number.isFinite(data.amount) ? data.amount : null;
@@ -116,12 +117,12 @@ export class Workflow {
     const { year, persona, revisions } = input;
     const records = scope(input.records, year);
     const metrics = summarize(input.records, year);
-    const latest = revisions.at(-1);
-    const focus = latest ? relevant(records, latest.note, latest.ids) : [];
-    const context = chooseContext(records, focus);
     let engine: Engine = 'local';
     let review: Review | null = null;
-    if (input.ai && context.length) {
+    if (input.ai && this.gemini.configured && records.length) {
+      const latest = revisions.at(-1);
+      const focus = latest ? relevant(records, latest.note, latest.ids) : [];
+      const context = chooseContext(records, focus);
       const output = await this.gemini.generate('review', { year, persona, coverage: coverage(metrics), records: context.map(record => concise(record)), revisions }, schemas.review);
       review = readReview(output, new Set(context.map(record => record.id)));
       if (review) engine = 'gemini';
@@ -132,7 +133,7 @@ export class Workflow {
 
   async ask(input: ReviewInput, body: Record<string, unknown>) {
     const question = clean(body.question, 950);
-    if (!question) throw new Error('Enter a question first.');
+    if (!question) throw new RequestError('Enter a question first.');
     const records = scope(input.records, input.year);
     const metrics = summarize(input.records, input.year);
     const selected = recordIds(body.focus, new Set(records.map(record => record.id)));
@@ -140,8 +141,9 @@ export class Workflow {
       const entry = object(item);
       return { question: clean(entry.question, 500), answer: clean(entry.answer, 450) };
     }) : [];
-    const context = chooseContext(records, relevant(records, [history.at(-1)?.question, question].filter(Boolean).join(' '), selected));
-    if (input.ai && context.length) {
+    if (input.ai && this.gemini.configured && records.length) {
+      const query = [history.at(-1)?.question, question].filter(Boolean).join(' ');
+      const context = chooseContext(records, relevant(records, query, selected));
       const result = object(await this.gemini.generate('ask', {
         persona: input.persona, year: input.year, coverage: coverage(metrics), question, history,
         records: context.map(record => concise(record)), revisions: input.revisions, focus: selected,
@@ -164,11 +166,11 @@ export class Workflow {
     const records = publicData.records.filter(record => active.has(record.id));
     const excluded = scoped.length - records.length;
     const focus = [...new Set([...publicData.hints].reverse().flatMap(hint => hint.ids))];
-    const context = chooseContext(records, relevant(records, '', focus), 54);
     if (!records.length) return { story: null, verified: false, excluded, publicCount: 0, engine: 'local' as const };
     let story: Story | null = null;
     let engine: Engine = 'local';
-    if (input.ai) {
+    if (input.ai && this.gemini.configured) {
+      const context = chooseContext(records, relevant(records, '', focus), 54);
       const proposal = await this.gemini.generate('story', {
         year: input.year, persona: input.persona, records: context.map(record => concise(record, true)),
         revisions: publicData.hints,

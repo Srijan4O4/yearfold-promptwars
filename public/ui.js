@@ -71,10 +71,12 @@ export function empty(title, detail, action) {
     node('h2', {}, title), node('p', {}, detail), action);
 }
 
+const monthFormat = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dayFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
 export function dateLabel(value) {
   if (!value) return 'Undated';
-  const options = value.length === 7 ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short', year: 'numeric' };
-  return new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(new Date(value + (value.length === 7 ? '-01' : '') + 'T00:00:00Z'));
+  return (value.length === 7 ? monthFormat : dayFormat).format(new Date(value));
 }
 
 export function sourceStyle(type) {
