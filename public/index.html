@@ -82,6 +82,10 @@
       <label class="field-label" for="paste">Or paste notes</label>
       <textarea id="paste" rows="4" maxlength="100000" placeholder="2026-03-12: Shipped the onboarding update. Energy: 4"></textarea>
       <p class="field-hint">Use [private] at the record or section to exclude it from stories.</p>
+      <div class="import-ai">
+        <label class="check-row"><input id="import-gemini" type="checkbox" aria-describedby="import-gemini-hint" disabled> Use Gemini for this import</label>
+        <p class="field-hint" id="import-gemini-hint">Set GEMINI_API_KEY on the server to enable Gemini.</p>
+      </div>
       <div class="form-warning" id="add-error" role="alert" hidden></div>
       <footer class="dialog-footer"><button type="button" class="button secondary" data-close="add-dialog">Cancel</button><button class="button primary" type="submit" id="import-button"><span data-icon="plus"></span>Import sources</button></footer>
     </form>

@@ -239,6 +239,7 @@ textarea { width: 100%; min-height: 55px; resize: vertical; padding: 8px 10px; b
 textarea::placeholder { color: #766f84; }
 .check-row { display: flex; align-items: flex-start; gap: 7px; font-size: 12px; }
 .check-row input { margin-top: 3px; }
+.import-ai { padding: 9px 10px; border-radius: 8px; background: #f8f5fd; }
 .dialog-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 #workspace-settings .field-label { margin-top: 12px; display: grid; gap: 4px; }
 #workspace-settings .field-label select { width: fit-content; }
@@ -259,7 +260,12 @@ textarea::placeholder { color: #766f84; }
   .brand { margin: 0 0 8px 4px; font-size: 21px; }
   .brand-mark { width: 32px; height: 32px; }
   .brand-mark svg { width: 19px; height: 19px; }
-  .nav-label, .sidebar-bottom { display: none; }
+  .nav-label { display: none; }
+  .sidebar-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 5px 0; }
+  .sidebar-note { border: 0; background: transparent; padding: 0; }
+  .sidebar-note > :not(.text-link) { display: none; }
+  .sidebar-note .text-link { min-height: 27px; }
+  .engine { margin: 0; }
   .nav { display: flex; overflow-x: auto; gap: 3px; padding: 3px 5px; scrollbar-width: thin; }
   .nav a { font-size: 12px; min-height: 35px; padding: 5px 8px; white-space: nowrap; gap: 6px; }
   .nav a svg { width: 15px; height: 15px; }

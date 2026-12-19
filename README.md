@@ -11,7 +11,7 @@ The app opens with a fictional personal sample. The workspace selector also has 
 
 ## Run it
 
-Use Node.js 22.20 or later. The app has zero runtime package dependencies.
+Use Node.js 22.20+ or Node.js 24 LTS. The app has zero runtime package dependencies.
 
 ~~~sh
 npm start
@@ -23,7 +23,11 @@ Open [Yearfold on localhost](http://127.0.0.1:3000). In a restricted shell, use 
 
 Copy .env.example to .env and set GEMINI_API_KEY, then restart the server. GEMINI_MODEL defaults to gemini-3.5-flash-lite and can be set to another model available to your project. HOST and PORT default to 127.0.0.1 and 3000. The browser never receives the key.
 
-Gemini is enabled for the fictional samples when configured. For your own data, use the **Y** settings button to enable it. When enabled, selected evidence, including records marked private for sharing, can be sent to Gemini during review and Q&A. The story request uses only its privacy-filtered input. Local mode remains available with no key, on timeout, or when validated model output is unavailable. The interface displays the review’s engine.
+Gemini is enabled for the fictional samples when configured. For your own data, select **Use Gemini for this import** in **Add sources** or enable it later in **Workspace settings**. The import checkbox starts unchecked. When enabled, selected evidence, including records marked private for sharing, can be sent to Gemini during review and Q&A. The story request uses only its privacy-filtered input. Local mode remains available without a key, on timeout, or when validated model output is unavailable. The interface displays the review’s engine.
+
+### Deploy to Vercel
+
+Import the GitHub repository into Vercel, select **Other** as the framework preset, and add GEMINI_API_KEY to the deployment’s environment variables. GEMINI_MODEL is optional. The repository configuration serves public/ as static assets and sends the API routes to one Node function with the fictional samples bundled. Use the resulting deployment URL to open the same workspace. [Vercel Node runtime](https://vercel.com/docs/functions/runtimes/node-js)
 
 ## Walk through the challenge
 
@@ -38,21 +42,23 @@ Gemini is enabled for the fictional samples when configured. For your own data, 
 | Area | Implementation |
 | --- | --- |
 | Ingestion | server/parse.ts normalizes CSV, JSON, iCalendar, Markdown, and text. It preserves provenance, tags, optional energy ratings and amounts, and imported privacy marks. Batch import reports per-file failures without losing other valid sources. |
-| Evidence | server/evidence.ts calculates monthly coverage and energy from the records. It ranks question and refinement matches, then selects a bounded context across sources and months. |
+| Evidence | server/evidence.ts calculates monthly coverage and energy from the records. It ranks question and refinement matches, then selects up to 72 records for review and Q&A or 54 for stories using round-robin source and month coverage. |
 | Synthesis | server/gemini.ts calls Gemini’s structured-output API with a server-side credential and a timeout. server/workflow.ts validates citations against the exact context before accepting findings, plan items, or answers. server/local.ts computes a traceable fallback from the input data. |
-| Story | server/privacy.ts excludes marked records, terms matching record metadata or text, and repeated passages from flagged records. It masks common email, phone, and currency formats, and withholds a story if the final text or references fail its checks. Private Q&A and analysis prose are not reused for share requests. |
+| Story | server/privacy.ts excludes marked records, metadata and text matching private terms, and copies of flagged passages by scanning word windows against a Set. It drops passages with common email, phone, and currency formats. Final text and citations must pass the privacy check before export. |
 | Interface | public/ is a responsive, keyboard-accessible browser workspace with isolated tabs for each dataset. Records and results live in browser memory. Switching workspace preserves a loaded review in that tab without additional model calls. |
 
 The server has no database or upload directory. It bounds request size, validates inbound records, serves the browser app with a Content Security Policy, and renders imported and generated text as text. It binds to loopback by default. A hosted instance with an API key should run behind access and quota controls appropriate for its audience.
+
+Review, Q&A, and story POSTs share a limit of 30 requests per IP per minute. The API returns 429 with Retry-After when the limit is reached. Identical, concurrent Gemini requests from the same tab workspace share one call. A 64-entry LRU keyed by SHA-256 retains successful Gemini responses in server memory for up to three minutes. The cache stores no raw request bodies and skips fallback responses. Cache contents and rate counters are local to each running function instance.
 
 Gemini integration uses the documented JSON response schema with the Generate Content API. [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output)
 
 ## Assumptions
 
 - A review defaults to the newest detected year. Undated records can inform qualitative analysis but are excluded from monthly counts. CSV/text dates support ISO, full English month names with a year, and month/day/year. Calendar timestamps use the date shown in the export.
-- The workspace accepts up to 1,200 records, with at most eight sources per import and 750 KiB per file. Imports are UTF-8. ICS imports use the VEVENT entries present in the calendar export. Recurrence rules stay unexpanded.
+- The workspace accepts up to 1,200 records, with at most eight sources per import and 750 KiB per file. The API enforces a 4 MiB streaming request limit. Imports are UTF-8. ICS imports use the VEVENT entries present in the calendar export. Recurrence rules stay unexpanded.
 - Energy ratings are optional on a 1–5 scale. Local rankings need at least two ratings for a month comparison. They describe the available ratings and do not establish causation. Spending totals keep currencies separate.
-- Privacy terms are explicit words or phrases. Related ideas can be phrased differently, so mark the relevant records or add known aliases and inspect the preview before sharing. Imported privacy flags are locked in the workspace. Export is plain text and omits citations, filenames, and record IDs unless they already occur in eligible source text.
+- Privacy terms are explicit words or phrases. A flagged one-word note also blocks public evidence containing that exact word. Related ideas can be phrased differently, so mark the relevant records or add known aliases and inspect the preview before sharing. Imported privacy flags are locked in the workspace. Export is plain text and omits citations, filenames, and record IDs unless they already occur in eligible source text.
 - Browser state lasts until the tab is reloaded or closed. Only the generated story is downloadable.
 
 ## Run the checks
@@ -63,4 +69,4 @@ npm test
 npm run typecheck
 ~~~
 
-The automated suite runs without a Gemini key. It covers parsing and malformed inputs, gaps, currency handling, invalid model citations, privacy filtering and output rejection, refinement propagation, and the connected HTTP workflow. To verify with Gemini, configure a key, open a fictional sample, and run a review, question, and story preview.
+The automated suite runs without a Gemini key. It covers parsing, gaps, citations, privacy filtering, refinement propagation, the Vercel entry point, malformed and oversized HTTP requests, per-IP throttling, cache isolation and eviction, and Gemini’s 429 cooldown. To verify with Gemini, configure a key, open a fictional sample, and run a review, question, and story preview.

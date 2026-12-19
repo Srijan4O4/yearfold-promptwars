@@ -12,6 +12,7 @@ for (const element of document.querySelectorAll('[data-icon]')) element.append(i
 function workspace(id = state.active) {
   if (!state.spaces.has(id)) state.spaces.set(id, {
     id, persona: id === 'team' ? 'team' : 'personal', records: [], year: null, ai: id !== 'custom',
+    cacheScope: globalThis.crypto?.randomUUID?.(),
     loading: false, reviewing: false, storing: false, asking: false, loaded: id === 'custom',
     revisions: [], review: null, chats: [], story: null, askDraft: '', askFocus: [], terms: '',
     monthFilter: '', sourceFilter: '', search: '', reviewToken: 0, storyToken: 0, chatToken: 0, revisionsByYear: new Map(),
@@ -65,15 +66,15 @@ async function api(path, body) {
   const result = await fetch('/api/' + path, body === undefined ? {} : {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
-  const response = await result.json();
-  if (!result.ok) throw new Error(response.error || 'The request could not be completed.');
-  return response;
+  if (result.ok) return result.json();
+  const response = await result.json().catch(() => null);
+  throw new Error(response?.error || (result.status === 413 ? 'Request exceeds the 4 MiB limit.' : 'The request could not be completed.'));
 }
 
 function payload(model) {
   return {
     records: model.records, persona: model.persona, year: model.year, revisions: model.revisions,
-    ai: model.ai && state.configured,
+    ai: model.ai && state.configured, cacheScope: model.cacheScope,
   };
 }
 
@@ -140,6 +141,11 @@ function resetReview(model) {
 const actions = {
   add() {
     byId('add-error').hidden = true;
+    byId('import-gemini').checked = false;
+    byId('import-gemini').disabled = !state.configured;
+    byId('import-gemini-hint').textContent = state.configured
+      ? 'This enables Gemini review and Q&A for My data. Selected records, including records marked private for sharing, may be sent to Google.'
+      : 'Set GEMINI_API_KEY on the server to enable Gemini. Imports use local evidence mode by default.';
     byId('add-dialog').showModal();
   },
   refresh: () => refresh(),
@@ -233,8 +239,8 @@ const actions = {
     } catch (error) {
       if (token === model.storyToken && workspace() === model) notify(error.message, 'error');
     } finally {
-      if (token === model.storyToken || !model.storing) {
-        if (token === model.storyToken) model.storing = false;
+      if (token === model.storyToken) {
+        model.storing = false;
         if (workspace() === model && page() === 'story') render();
       }
     }
@@ -316,6 +322,7 @@ dropzone.addEventListener('drop', event => {
 byId('add-form').addEventListener('submit', async event => {
   event.preventDefault();
   const input = byId('paste').value.trim();
+  const useGemini = state.configured && byId('import-gemini').checked;
   const errorBox = byId('add-error');
   const submit = byId('import-button');
   errorBox.hidden = true;
@@ -333,6 +340,7 @@ byId('add-form').addEventListener('submit', async event => {
     if (!batch.records.length) throw new Error(problems || 'No records were imported.');
     const model = workspace('custom');
     if (model.records.length + batch.records.length > state.limit) throw new Error('The workspace can hold at most ' + state.limit + ' records.');
+    model.ai = useGemini;
     model.records.push(...batch.records.map(record => ({ ...record, privateLocked: record.private })));
     const available = years(model.records);
     model.year ??= available[0] || null;

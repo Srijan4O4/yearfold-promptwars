@@ -302,7 +302,7 @@ export function storyView(model, actions) {
         sectionHeading('Privacy settings', 'Your full review stays separate from this preview.'),
         node('div', { class: 'privacy-count' }, icon('lock'), node('span', {}, count(model.records.filter(record => record.private).length, 'private record')), link('Review records', 'sources')),
         node('label', { class: 'field-label', for: 'terms' }, 'Private words, names, and topics'),
-        terms, node('p', { class: 'field-hint' }, 'Separate terms with commas or new lines. Matching records are excluded. Common email, phone, and currency formats are masked.'),
+        terms, node('p', { class: 'field-hint' }, 'Separate terms with commas or new lines. Matching records are excluded. Passages with common email, phone, and currency formats are removed.'),
         button(model.storing ? 'Building preview…' : 'Build story preview', { icon: 'sparkle', style: 'primary', onClick: actions.story, disabled: model.storing })),
       node('section', { class: 'card story-panel' }, sectionHeading('Story preview', '', node('div', { class: 'inline-actions' }, copy, download)), preview))
       : noRecords(actions));

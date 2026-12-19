@@ -1,13 +1,17 @@
 import { privateMarker } from './parse.ts';
 import type { RecordItem, Revision, Story } from './types.ts';
 
+const currencyCode = '(?:USD|INR|EUR|GBP|CAD|AUD)';
+const amount = '[+-]?\\d+(?:[,\\s]\\d{2,3})*(?:\\.\\d+)?';
 const identifiers = [
   /\b[\w.!#$%&'*+/=?^_{}|~-]+@[\p{L}\d.-]+\.[\p{L}]{2,}\b/giu,
   /(?<![\d-])(?:\+\d{1,3}[.\s-]?)?(?:\(\d{2,4}\)|\d{2,4})[.\s-]\d{3,4}[.\s-]\d{3,4}\b/g,
   /(?<![\d-])\+?\d{10,15}\b/g,
-  /\b(?:USD|INR|EUR|GBP|CAD|AUD)\s*[\d,]+(?:\.\d+)?\b|[$₹€£]\s*[\d,]+(?:\.\d+)?/gi,
-  /\bAmount:\s*[\d,.+-]+/gi,
+  new RegExp('(?:\\b' + currencyCode + '[\\s]*|\\bRs\\.?[\\s]*|[$₹€£]\\s*|\\bAmount:\\s*)' + amount + '(?![\\p{L}\\d])|(?<![\\p{L}\\d])' + amount + '\\s*' + currencyCode + '\\b', 'giu'),
 ];
+const marker = '⟦redacted⟧';
+const markerPattern = /⟦\s*redacted\s*⟧/iu;
+const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
 
 function normalized(value: string): string {
   return value.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -26,7 +30,13 @@ function contains(haystacks: string[], needle: string): boolean {
 }
 
 function mask(value: string): string {
-  return identifiers.reduce((out, pattern) => out.replace(pattern, '⟦redacted⟧'), value);
+  return identifiers.reduce((out, pattern) => out.replace(pattern, marker), value);
+}
+
+function shareText(value: string): string {
+  const text = mask(value.normalize('NFKC'));
+  return text.split(' · ').flatMap(part => Array.from(sentences.segment(part), item => item.segment.trim())
+    .filter(sentence => sentence && !markerPattern.test(sentence)).join(' ') || []).join(' · ');
 }
 
 function privatePassages(records: RecordItem[]): Set<string> {
@@ -59,23 +69,24 @@ export function publicEvidence(records: RecordItem[], terms: string[], revisions
   const allowed = records.filter(record => !record.private && !privateMarker.test(record.text)
     && !forbidden([record.id, record.source, record.location, record.date, record.text, ...record.tags].join('\n')));
   const published = allowed.map(record => ({
-    ...record, source: '', location: '', text: mask(record.text), energy: null, amount: null, currency: '', tags: record.tags.map(mask),
-  })).filter(record => record.text.replaceAll('⟦redacted⟧', '').trim());
+    ...record, source: '', location: '', text: shareText(record.text), energy: null, amount: null, currency: '',
+    tags: record.tags.map(shareText).filter(Boolean),
+  })).filter(record => record.text);
   const publicIds = new Set(published.map(record => record.id));
   const hints = revisions.flatMap(revision => {
     const focus = revision.ids.filter(id => publicIds.has(id));
     if (!focus.length) return [];
-    const note = revision.share && !forbidden(revision.note) && !privateMarker.test(revision.note) ? mask(revision.note) : '';
+    const note = revision.share && !forbidden(revision.note) && !privateMarker.test(revision.note) ? shareText(revision.note) : '';
     return [{ ids: focus, note }];
   });
   return {
     records: published, hints, publicIds,
     excluded: records.length - published.length,
     verify(story: Story) {
-      const text = [story.title, ...story.sections.map(section => section.text)].join('\n');
+      const text = [story.title, ...story.sections.map(section => section.text)].join('\n').normalize('NFKC');
       return Boolean(story.title && story.sections.length)
         && story.sections.every(section => section.ids.length && section.ids.every(id => publicIds.has(id)))
-        && !forbidden(text) && !privateMarker.test(text) && mask(text) === text;
+        && !forbidden(text) && !privateMarker.test(text) && !markerPattern.test(text) && mask(text) === text;
     },
   };
 }

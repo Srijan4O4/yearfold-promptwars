@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createServer, request } from 'node:http';
 import test from 'node:test';
 import { Gemini } from '../server/gemini.ts';
-import { makeServer } from '../server/index.ts';
+import { makeServer, MAX_REQUEST } from '../server/index.ts';
+import { PostLimit } from '../server/request-limits.ts';
 import { Workflow } from '../server/workflow.ts';
+import vercelHandler from '../api/handler.ts';
 
-test('HTTP routes connect import, review, Q&A, revision, and verified story', async context => {
-  const app = makeServer(new Workflow(new Gemini('')));
+async function listen(app, context) {
   app.listen(0, '127.0.0.1');
   await once(app, 'listening');
   context.after(() => new Promise(resolve => app.close(resolve)));
-  const base = 'http://127.0.0.1:' + app.address().port;
+  return 'http://127.0.0.1:' + app.address().port;
+}
+
+test('HTTP routes connect import, review, Q&A, revision, and verified story', async context => {
+  const app = makeServer(new Workflow(new Gemini('')));
+  const base = await listen(app, context);
   const get = path => fetch(base + path);
   const post = async (path, body) => {
     const result = await fetch(base + '/api/' + path, {
@@ -50,4 +57,103 @@ test('HTTP routes connect import, review, Q&A, revision, and verified story', as
   });
   assert.equal(invalid.status, 415);
   await invalid.text();
+});
+
+test('HTTP rejects cross-site, oversized, malformed, and traversal-shaped requests', async context => {
+  const app = makeServer(new Workflow(new Gemini('')));
+  const base = await listen(app, context);
+  const post = (body, headers = {}, extra = {}) => fetch(base + '/api/review', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body, ...extra,
+  });
+  const crossSite = await post('{}', { 'sec-fetch-site': 'cross-site' });
+  assert.equal(crossSite.status, 403);
+  assert.match((await crossSite.json()).error, /Cross-site/);
+  const malformed = await post('{broken');
+  assert.equal(malformed.status, 400);
+  assert.match((await malformed.json()).error, /JSON object/);
+  const oversized = await post('x'.repeat(MAX_REQUEST + 1));
+  assert.equal(oversized.status, 413);
+  assert.match((await oversized.json()).error, /4 MiB/);
+  async function* chunked() {
+    yield Buffer.alloc(MAX_REQUEST);
+    yield Buffer.from('x');
+  }
+  const streamed = await post(chunked(), {}, { duplex: 'half' });
+  assert.equal(streamed.status, 413);
+  await streamed.text();
+  const traversal = await new Promise((resolve, reject) => {
+    request(base, { path: '/%2e%2e/index.html' }, response => {
+      response.resume();
+      response.once('end', () => resolve(response.statusCode));
+    }).once('error', reject).end();
+  });
+  assert.equal(traversal, 404);
+});
+
+test('analysis routes share a per-address window and emit Retry-After', async context => {
+  let time = 0;
+  const workflow = new Workflow(new Gemini(''));
+  const base = await listen(makeServer(workflow, { rateLimit: new PostLimit(2, 60000, () => time) }), context);
+  const run = async (path, extras = {}) => {
+    const response = await fetch(base + '/api/' + path, {
+      method: 'POST', headers: { 'content-type': 'application/json', ...extras },
+      body: JSON.stringify(path === 'ask' ? { records: [], question: 'What changed?' } : { records: [] }),
+    });
+    await response.text();
+    return response;
+  };
+  assert.equal((await run('review')).status, 200);
+  assert.equal((await run('ask')).status, 200);
+  const throttled = await run('story', { 'x-forwarded-for': '203.0.113.4', 'x-vercel-forwarded-for': '203.0.113.4' });
+  assert.equal(throttled.status, 429);
+  assert.equal(throttled.headers.get('retry-after'), '60');
+  time = 60000;
+  assert.equal((await run('story')).status, 200);
+});
+
+test('HTTP review reuses Gemini output only for identical, consented requests from the same workspace', async context => {
+  let calls = 0;
+  const gemini = new Gemini('test-key', 'gemini-test', async (_url, options) => {
+    calls++;
+    const input = JSON.parse(JSON.parse(options.body).contents[0].parts[0].text);
+    const ids = [input.records[0].id];
+    const payload = {
+      findings: [{ kind: 'Pattern', title: 'Started a log', text: 'One entry exists.', limitation: 'Only one entry.', confidence: 'Thin', ids }],
+      actions: [{ period: 'Q1', title: 'Keep the log', step: 'Add an entry next week.', measure: 'Two entries.', ids }],
+    };
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] });
+  });
+  const base = await listen(makeServer(new Workflow(gemini)), context);
+  const records = [{ id: 'note-1', date: '2026-01-02', text: 'Started a log.' }];
+  const scope = '38fd1d63-bf76-45ae-8736-78026e40b511';
+  const run = async (extra = {}) => {
+    const response = await fetch(base + '/api/review', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ records, ai: true, cacheScope: scope, ...extra }),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.equal((await run()).engine, 'gemini');
+  assert.equal((await run()).engine, 'gemini');
+  assert.equal(calls, 1);
+  assert.equal((await run({ ai: false })).engine, 'local');
+  assert.equal(calls, 1);
+  await run({ cacheScope: '38fd1d63-bf76-45ae-8736-78026e40b522' });
+  assert.equal(calls, 2);
+});
+
+test('Vercel entry point uses the shared API and resolves the rewritten route', async context => {
+  const base = await listen(createServer(vercelHandler), context);
+  const response = await fetch(base + '/api/handler?endpoint=sample&persona=team');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const data = await response.json();
+  assert.equal(data.persona, 'team');
+  assert.ok(data.records.length >= 20);
+  const result = await fetch(base + '/api/handler?endpoint=review', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ records: data.records }),
+  });
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).engine, 'local');
 });

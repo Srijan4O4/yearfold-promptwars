@@ -130,3 +130,38 @@ test('sharing fails closed when everything is marked private', async () => {
   assert.equal(story.verified, false);
   assert.equal(story.story, null);
 });
+
+test('story removes suffix currencies and rupee formats, and rejects model redaction markers', async () => {
+  const records = [
+    ...parseSource('journal.md', '2026-06-04: Finished the draft. Paid 42 USD. Dinner cost 500 INR. Materials were Rs. 500. The total was ₹1,25,000.'),
+    ...parseSource('budget.csv', 'date,description,amount,currency\n2026-07-01,Logged the materials,125000,INR'),
+  ];
+  let prompt;
+  const gemini = new Gemini('test-key', 'gemini-test', async (_url, options) => {
+    prompt = JSON.parse(options.body).contents[0].parts[0].text;
+    return response({ title: 'A year in progress', sections: [{ text: 'Finished the draft. ⟦redacted⟧', ids: [records[0].id] }] });
+  });
+  const result = await new Workflow(gemini).story(readInput({ records, ai: true }), '');
+  assert.doesNotMatch(prompt, /42 USD|500 INR|Rs\.\s*500|1,25,000|125000|⟦redacted⟧/i);
+  assert.equal(result.engine, 'local');
+  assert.ok(result.verified);
+  const story = JSON.stringify(result.story);
+  assert.match(story, /Finished the draft/);
+  assert.doesNotMatch(story, /42 USD|500 INR|Rs\.\s*500|1,25,000|125000|⟦redacted⟧/i);
+});
+
+test('Gemini backs off after a 429 and resumes at the end of the cooldown', async context => {
+  context.mock.timers.enable({ apis: ['Date'] });
+  let calls = 0;
+  const gemini = new Gemini('test-key', 'gemini-test', async () => {
+    if (++calls === 1) return new Response(null, { status: 429 });
+    return response({ text: 'available' });
+  });
+  const schema = { type: 'object' };
+  assert.equal(await gemini.generate('ask', {}, schema), null);
+  context.mock.timers.tick(24_999);
+  assert.equal(await gemini.generate('ask', {}, schema), null);
+  assert.equal(calls, 1);
+  context.mock.timers.tick(1);
+  assert.deepEqual(await gemini.generate('ask', {}, schema), { text: 'available' });
+});
